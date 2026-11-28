@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "agentic-package-risk-verifier"
+version = "0.1.0"
+description = "Explainable real-time package risk verification for AI coding agents"
+requires-python = ">=3.11"
+dependencies = [
+  "httpx>=0.27,<1",
+  "pydantic>=2.7,<3",
+  "python-dotenv>=1.0,<2",
+  "packaging>=24.0,<26",
+  "mcp>=1.2,<2",
+  "ag2>=0.8,<1",
+]
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["src*"]

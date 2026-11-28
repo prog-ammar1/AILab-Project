@@ -1,0 +1,8 @@
+[
+  {
+    "name": "example-malicious-package",
+    "ecosystem": "pypi",
+    "advisory_publish_date": "2025-01-15T00:00:00Z",
+    "informal_mention_date": "2025-01-10T00:00:00Z"
+  }
+]

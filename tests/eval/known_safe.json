@@ -1,0 +1,5 @@
+[
+  {"name": "requests", "ecosystem": "pypi"},
+  {"name": "lodash", "ecosystem": "npm"},
+  {"name": "click", "ecosystem": "pypi"}
+]

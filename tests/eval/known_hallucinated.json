@@ -1,0 +1,5 @@
+[
+  {"name": "httpclientlibplus", "ecosystem": "pypi"},
+  {"name": "openai-utils-helper", "ecosystem": "pypi"},
+  {"name": "@anthropic-ai/super-cache", "ecosystem": "npm"}
+]
