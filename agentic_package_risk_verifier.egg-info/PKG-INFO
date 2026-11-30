@@ -1,0 +1,11 @@
+Metadata-Version: 2.4
+Name: agentic-package-risk-verifier
+Version: 0.1.0
+Summary: Explainable real-time package risk verification for AI coding agents
+Requires-Python: >=3.11
+Requires-Dist: httpx<1,>=0.27
+Requires-Dist: pydantic<3,>=2.7
+Requires-Dist: python-dotenv<2,>=1.0
+Requires-Dist: packaging<26,>=24.0
+Requires-Dist: mcp<2,>=1.2
+Requires-Dist: ag2<1,>=0.8

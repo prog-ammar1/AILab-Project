@@ -11,7 +11,7 @@ load_dotenv()
 def chat_json(system_prompt: str, user_prompt: str,
               retries: int = 1) -> dict[str, Any] | None:
     base_url = os.getenv("LLM_BASE_URL", "http://localhost:11434/v1").rstrip("/")
-    model = os.getenv("LLM_MODEL", "qwen3:8b")
+    model = os.getenv("LLM_MODEL", "qwen3.5:0.8b")
     api_key = os.getenv("LLM_API_KEY", "ollama")
 
     try:

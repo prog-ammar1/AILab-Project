@@ -46,6 +46,7 @@ The resolver, freshness check, and formal advisory lookups are deterministic. On
 python -m venv .venv
 .venv\Scripts\Activate.ps1
 python -m pip install -r requirements.txt
+python -m pip install -e .
 copy .env.example .env
 ollama pull qwen3:8b
 ```
