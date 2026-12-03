@@ -9,8 +9,8 @@ from src.schemas import Verdict
 
 def run(name: str, ecosystem: str, version: str | None = None) -> Verdict:
     ecosystem = ecosystem.lower()
-    if ecosystem not in {"pypi", "npm"}:
-        raise ValueError("ecosystem must be 'pypi' or 'npm'")
+    if ecosystem not in {"pypi", "npm", "go", "crates.io"}:
+        raise ValueError("ecosystem must be 'pypi', 'npm', 'go', or 'crates.io'")
 
     metadata = resolver_tool(name, ecosystem, version)
     if not metadata.exists:

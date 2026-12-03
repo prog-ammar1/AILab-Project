@@ -8,7 +8,10 @@ from src.pipeline import run
 
 def main() -> None:
     if len(sys.argv) < 3:
-        print("Usage: python scripts/demo_cli.py <package> <pypi|npm> [version]")
+        print(
+            "Usage: python scripts/demo_cli.py "
+            "<package> <pypi|npm|go|crates.io> [version]"
+        )
         raise SystemExit(2)
     name = sys.argv[1]
     ecosystem = sys.argv[2]

@@ -6,7 +6,7 @@ from pydantic import BaseModel, Field
 
 class PackageMetadata(BaseModel):
     name: str
-    ecosystem: Literal["pypi", "npm"]
+    ecosystem: Literal["pypi", "npm", "go", "crates.io"]
     exists: bool
     latest_version: str | None = None
     requested_version: str | None = None

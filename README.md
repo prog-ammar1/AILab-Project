@@ -11,6 +11,15 @@ This project adds an explainable, real-time package-risk layer for AI coding age
 - `outdated`: package is deprecated or not the latest stable version
 - `safe`: no material risk was found
 
+## Supported ecosystems
+
+The verifier currently supports:
+
+- PyPI: `requests pypi 2.32.5`
+- npm: `lodash npm 4.17.21`
+- Go modules: `github.com/gin-gonic/gin go v1.10.0`
+- Rust crates.io: `serde crates.io 1.0.0`
+
 ## Architecture
 
 ```text
@@ -58,6 +67,8 @@ Ollama should expose `http://localhost:11434/v1`. Set `LLM_BASE_URL`, `LLM_MODEL
 ```powershell
 python scripts/demo_cli.py requests pypi 2.32.5
 python scripts/demo_cli.py lodash npm 4.17.21
+python scripts/demo_cli.py github.com/gin-gonic/gin go v1.10.0
+python scripts/demo_cli.py serde crates.io 1.0.0
 ```
 
 ## MCP Server

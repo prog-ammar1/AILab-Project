@@ -6,6 +6,18 @@ import httpx
 from src.schemas import VulnFinding
 
 REQUEST_TIMEOUT = 10.0
+OSV_ECOSYSTEMS = {
+    "pypi": "PyPI",
+    "npm": "npm",
+    "go": "Go",
+    "crates.io": "crates.io",
+}
+GHSA_ECOSYSTEMS = {
+    "pypi": "pip",
+    "npm": "npm",
+    "go": "go",
+    "crates.io": "rust",
+}
 
 
 def _parse_datetime(value: str | None) -> datetime | None:
@@ -19,8 +31,10 @@ def _parse_datetime(value: str | None) -> datetime | None:
 
 def query_osv(name: str, ecosystem: str, version: str | None = None,
               client: httpx.Client | None = None) -> list[VulnFinding]:
+    if ecosystem not in OSV_ECOSYSTEMS:
+        raise ValueError(f"Unsupported ecosystem: {ecosystem}")
     query: dict[str, Any] = {
-        "package": {"name": name, "ecosystem": "PyPI" if ecosystem == "pypi" else "npm"},
+        "package": {"name": name, "ecosystem": OSV_ECOSYSTEMS[ecosystem]},
     }
     if version:
         query["version"] = version
@@ -58,7 +72,9 @@ def _osv_finding(item: dict[str, Any]) -> VulnFinding:
 
 def query_ghsa(name: str, ecosystem: str,
                client: httpx.Client | None = None) -> list[VulnFinding]:
-    ecosystem_name = "pip" if ecosystem == "pypi" else "npm"
+    if ecosystem not in GHSA_ECOSYSTEMS:
+        raise ValueError(f"Unsupported ecosystem: {ecosystem}")
+    ecosystem_name = GHSA_ECOSYSTEMS[ecosystem]
     try:
         owned_client = client is None
         http = client or httpx.Client(timeout=REQUEST_TIMEOUT)

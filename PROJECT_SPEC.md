@@ -43,9 +43,9 @@ call APIs in plain Python and only hand the LLM the results to interpret.
 
 | Agent | LLM involved? | Responsibility |
 |---|---|---|
-| **Resolver** | No | Confirm package exists on PyPI/npm; pull metadata (latest version, publish date, maintainer count, download stats). If it doesn't exist at all → short-circuit straight to verdict `blocked` (likely hallucination). |
+| **Resolver** | No | Confirm package exists on PyPI, npm, Go modules, or crates.io; pull available registry metadata. If it doesn't exist at all → short-circuit straight to verdict `blocked` (likely hallucination). |
 | **Freshness** | No | Compare suggested version to latest stable; detect deprecated/yanked/archived; propose a current alternative. |
-| **Formal Vulnerability** | No | Query OSV.dev (covers PyPI + npm in one call), GitHub Security Advisories, optionally NVD. Return matched CVEs/advisories with severity and publish dates. |
+| **Formal Vulnerability** | No | Query OSV.dev and GitHub Security Advisories for the supported package ecosystem. Return matched CVEs/advisories with severity and publish dates. |
 | **Informal Signal** | Yes (interpretation only) | Run targeted web searches for the package name + risk terms ("malicious", "backdoor", "compromised", "supply chain", scoped to recent dates). Feed snippets to the LLM to extract: is there credible pre-advisory risk signal, and from when? This is the most novel and most failure-prone agent — budget the most iteration time here. |
 | **Verdict Aggregator** | Yes | Take outputs of all four agents above, produce one of `safe | outdated | suspicious | blocked`, a confidence score, and a short reasoning trace citing which agent(s) drove the verdict. Must emit strict JSON — validate and retry on parse failure. |
 
@@ -84,7 +84,7 @@ package-risk-verifier/
 ├── pyproject.toml
 ├── src/
 │   ├── data_sources/
-│   │   ├── registry.py          # PyPI + npm metadata lookups (deterministic)
+│   │   ├── registry.py          # PyPI, npm, Go, and crates.io metadata lookups
 │   │   ├── freshness.py         # version/deprecation comparison (deterministic)
 │   │   ├── vuln_feeds.py        # OSV.dev + GHSA queries (deterministic)
 │   │   └── web_signals.py       # web search wrapper (Tavily/Serper), returns raw snippets
@@ -114,7 +114,7 @@ package-risk-verifier/
 ```python
 class PackageMetadata(BaseModel):
     name: str
-    ecosystem: Literal["pypi", "npm"]
+    ecosystem: Literal["pypi", "npm", "go", "crates.io"]
     exists: bool
     latest_version: str | None
     requested_version: str | None
@@ -179,7 +179,7 @@ class Verdict(BaseModel):
 - Do not let an LLM call external APIs directly as a "tool call" for the deterministic
   agents (Resolver/Freshness/Vulnerability) — those are plain function calls in Python.
   LLM involvement is limited to Informal Signal interpretation and Verdict synthesis.
-- All external API calls (PyPI, npm, OSV, GHSA, web search) must be wrapped with
+- All external API calls (supported registries, OSV, GHSA, web search) must be wrapped with
   timeouts and try/except, returning a typed "unavailable" state rather than raising,
   since this will run inside an automated pipeline.
 - LLM outputs that are meant to be structured (SignalResult, Verdict) must be requested
