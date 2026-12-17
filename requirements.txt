@@ -1,5 +1,6 @@
 pydantic>=2.6,<3
 PyYAML>=6.0
 watchdog>=4.0
-streamlit>=1.32
+pypdf>=5.0
+mitmproxy>=11.0
 pytest>=8.0

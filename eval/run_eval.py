@@ -14,12 +14,14 @@ def run_evaluation() -> dict:
             key: scenario[key]
             for key in ("sensitivity_tier", "destination_tier", "baseline_deviation")
         }
+        context["content_match"] = scenario.get("content_match", False)
         context["file_actions"] = ["moved"]
         triage = rule_based_triage(context)
         action = escalation_action(
             triage.risk_tier,
             scenario["destination_tier"],
             scenario["sensitivity_tier"],
+            content_match=context["content_match"],
         )
         outcomes.append(
             {

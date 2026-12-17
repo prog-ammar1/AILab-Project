@@ -1,0 +1,228 @@
+import argparse
+import json
+import logging
+import threading
+import webbrowser
+from datetime import datetime, timezone
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import urlsplit
+
+from core.event_bus import EventBus, default_database_path
+from core.event_schema import EventKind, NormalizedEvent
+
+logger = logging.getLogger(__name__)
+HTML_PATH = Path(__file__).with_name("index.html")
+
+
+def _event_record(event: NormalizedEvent) -> dict:
+    is_file = event.kind == EventKind.FILE
+    filename = Path(event.path or event.old_path or "").name if is_file else ""
+    return {
+        "id": event.event_id,
+        "timestamp": event.timestamp.isoformat(),
+        "kind": "file" if is_file else "network",
+        "action": event.action,
+        "target": filename or event.dest_host or "Unknown destination",
+        "size": event.size,
+        "matched_files": [
+            Path(match.file_path).name for match in event.content_matches
+        ],
+    }
+
+
+def _episode_record(episode: dict) -> dict:
+    correlation = episode.get("correlation", {})
+    return {
+        "id": episode["episode_id"],
+        "timestamp": episode["timestamp"],
+        "host": episode["dest_host"],
+        "risk_tier": episode["risk_tier"],
+        "action": episode["action"],
+        "justification": episode["justification"],
+        "triage_source": episode.get("triage_source", "unknown"),
+        "correlation_type": correlation.get("type", "unknown"),
+        "matched_files": [
+            Path(match["file_path"]).name
+            for match in correlation.get("content_matches", [])
+        ],
+    }
+
+
+def dashboard_payload(
+    bus: EventBus,
+    *,
+    watch_directory: Path,
+    proxy_port: int,
+    model: str,
+    model_enabled: bool,
+) -> dict:
+    events = bus.recent_events(limit=80)
+    indexed_files = 0
+    for file_path in bus.content_index_paths():
+        try:
+            if Path(file_path).is_relative_to(watch_directory):
+                indexed_files += 1
+        except ValueError:
+            continue
+
+    metrics = bus.dashboard_metrics()
+    return {
+        "updated_at": datetime.now(timezone.utc).isoformat(),
+        "config": {
+            "watch_directory": str(watch_directory),
+            "proxy_address": f"127.0.0.1:{proxy_port}",
+            "model": model if model_enabled else "Rule-based mode",
+            "model_enabled": model_enabled,
+        },
+        "stats": {
+            "indexed_files": indexed_files,
+            "recorded_requests": metrics["events"].get(EventKind.NETWORK.value, 0),
+            "alerts": metrics["alert_count"],
+            "episodes": metrics["episode_count"],
+            "risk_levels": metrics["episodes"],
+            "recent_matches": sum(
+                event.action == "content_match" for event in events
+            ),
+        },
+        "events": [_event_record(event) for event in reversed(events)],
+        "episodes": [
+            _episode_record(episode)
+            for episode in bus.list_episodes(limit=30)
+        ],
+    }
+
+
+def create_server(
+    bus: EventBus,
+    *,
+    watch_directory: Path,
+    proxy_port: int,
+    model: str,
+    model_enabled: bool,
+    ui_port: int,
+) -> ThreadingHTTPServer:
+    index_html = HTML_PATH.read_bytes()
+
+    class DashboardHandler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            path = urlsplit(self.path).path
+            if path == "/":
+                self._send(200, index_html, "text/html; charset=utf-8")
+                return
+            if path == "/api/dashboard":
+                payload = dashboard_payload(
+                    bus,
+                    watch_directory=watch_directory,
+                    proxy_port=proxy_port,
+                    model=model,
+                    model_enabled=model_enabled,
+                )
+                body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+                self._send(200, body, "application/json; charset=utf-8")
+                return
+            if path == "/favicon.ico":
+                self._send(204, b"", "image/x-icon")
+                return
+            self.send_error(404)
+
+        def _send(self, status: int, body: bytes, content_type: str) -> None:
+            self.send_response(status)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Referrer-Policy", "no-referrer")
+            self.send_header(
+                "Content-Security-Policy",
+                "default-src 'none'; script-src 'unsafe-inline'; "
+                "style-src 'unsafe-inline'; connect-src 'self'; "
+                "img-src data:; base-uri 'none'; frame-ancestors 'none'",
+            )
+            self.end_headers()
+            if body:
+                self.wfile.write(body)
+
+        def log_message(self, _format: str, *args: object) -> None:
+            return
+
+    class LocalDashboardServer(ThreadingHTTPServer):
+        allow_reuse_address = True
+        daemon_threads = True
+
+    return LocalDashboardServer(
+        ("127.0.0.1", ui_port),
+        DashboardHandler,
+    )
+
+
+def serve(
+    bus: EventBus,
+    *,
+    watch_directory: Path,
+    proxy_port: int,
+    model: str,
+    model_enabled: bool,
+    ui_port: int,
+    open_browser: bool = True,
+) -> None:
+    server = create_server(
+        bus,
+        watch_directory=watch_directory,
+        proxy_port=proxy_port,
+        model=model,
+        model_enabled=model_enabled,
+        ui_port=ui_port,
+    )
+    address = f"http://127.0.0.1:{ui_port}"
+    print(f"Dashboard: {address}")
+    print("Local-only interface; press Ctrl+C to stop all project services.")
+    browser_timer = None
+    if open_browser:
+        browser_timer = threading.Timer(
+            0.7, webbrowser.open, args=(address,), kwargs={"new": 2}
+        )
+        browser_timer.daemon = True
+        browser_timer.start()
+    try:
+        server.serve_forever(poll_interval=0.25)
+    finally:
+        if browser_timer is not None:
+            browser_timer.cancel()
+        server.server_close()
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(
+        description="Serve the local-only insider-risk dashboard."
+    )
+    parser.add_argument("--database", type=Path, default=default_database_path())
+    parser.add_argument("--watch-directory", type=Path, default=Path("data"))
+    parser.add_argument("--proxy-port", type=int, default=8080)
+    parser.add_argument("--ui-port", type=int, default=8765)
+    parser.add_argument("--model", default="qwen2.5:1.5b")
+    parser.add_argument("--no-model", action="store_true")
+    parser.add_argument("--no-browser", action="store_true")
+    args = parser.parse_args()
+    if not 1 <= args.ui_port <= 65535:
+        parser.error("--ui-port must be between 1 and 65535")
+
+    bus = EventBus(args.database)
+    try:
+        serve(
+            bus,
+            watch_directory=args.watch_directory.resolve(),
+            proxy_port=args.proxy_port,
+            model=args.model,
+            model_enabled=not args.no_model,
+            ui_port=args.ui_port,
+            open_browser=not args.no_browser,
+        )
+    except KeyboardInterrupt:
+        print("\nStopping dashboard.")
+    finally:
+        bus.close()
+
+
+if __name__ == "__main__":
+    main()

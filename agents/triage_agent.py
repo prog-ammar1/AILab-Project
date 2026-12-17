@@ -30,6 +30,8 @@ class TriageAgent:
             "destination_tier": context["destination_tier"],
             "baseline_deviation": context["baseline_deviation"],
             "file_actions": context["file_actions"],
+            "content_match": context.get("content_match", False),
+            "matched_file_count": context.get("matched_file_count", 0),
         }
         payload = {
             "model": self.model,
@@ -44,13 +46,16 @@ class TriageAgent:
                         "Return a risk_tier and one short sentence under 35 words. "
                         "Explain only the supplied values. Do not claim a tier has "
                         "properties not stated here, infer file contents, or invent facts. "
-                        "A temporal match is not proof of upload."
+                        "A temporal match is not proof of upload. A content_match means "
+                        "an eight-word fingerprint matched locally; the request body "
+                        "was not stored."
                     ),
                 },
                 {
                     "role": "user",
                     "content": (
-                        "Examples: high sensitivity plus an AI-tools destination is high; "
+                        "Examples: a content match from a high-sensitivity file to an "
+                        "AI-tools destination is high; "
                         "low sensitivity plus sanctioned SaaS and normal behavior is low; "
                         "medium sensitivity plus an unknown destination and an anomalous "
                         "time is medium. Context JSON: "
@@ -94,6 +99,16 @@ def rule_based_triage(context: dict) -> TriageResult:
     destination = context["destination_tier"]
     deviation = context["baseline_deviation"]
     risky_destinations = {"personal_cloud", "ai_tools", "pastebins"}
+    if context.get("content_match"):
+        if sensitivity == "high" and destination in risky_destinations:
+            return TriageResult(
+                risk_tier="high",
+                justification="A local content fingerprint matched a high-sensitivity file sent to a high-risk destination.",
+            )
+        return TriageResult(
+            risk_tier="medium",
+            justification="A local content fingerprint matched a monitored file in an outbound request.",
+        )
     if sensitivity == "high" and destination in risky_destinations:
         tier = "high"
         reason = "High-sensitivity file activity correlated with a high-risk destination."

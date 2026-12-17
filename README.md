@@ -1,60 +1,73 @@
-# Insider Leak Detection MVP
+# Local Insider Leak Detection
 
-A local, metadata-only prototype for correlating filesystem changes with likely outbound uploads. Python performs correlation, enrichment, and escalation deterministically. Ollama is an optional triage aid; it receives only derived tiers, scores, and file-action labels, never paths, filenames, file contents, or request bodies.
+A local, opt-in prototype that watches a chosen folder, fingerprints supported document text, and compares those fingerprints with text in outbound browser requests routed through mitmproxy. The comparison runs on this computer. The database stores file paths and matching fingerprint counts, **not document text or HTTP bodies**; Ollama receives only derived tiers and match metadata.
 
 ## Requirements
 
 - Python 3.11+
-- Ollama running locally with `qwen2.5:1.5b` available
-- Install Python dependencies with `python -m pip install -r requirements.txt`
+- Ollama with `qwen2.5:1.5b`
+- Project dependencies, including mitmproxy: `python -m pip install -r requirements.txt`
 
-The file watcher reports create, modify, move, and delete events. It does **not** observe file opens or reads. Network-to-file relationships are time-window correlations, not proof that a particular file was uploaded. Process and browser-tab attribution are not implemented.
+## One-command local run
 
-## Run
-
-Start a file watcher for a test directory:
+From the project directory, close any older watcher, worker, or mitmproxy terminals, then start:
 
 ```powershell
-python -m sensors.file_watcher "C:\path\to\synthetic-test-data"
+python -m core.application --watch-directory data
 ```
 
-In a second terminal, start the processor. It handles queued network events without blocking the proxy sensor, and waits five seconds before processing to allow filesystem events to arrive:
+This indexes supported files already in `data`, watches for changes, starts mitmdump on `127.0.0.1:8080`, starts the Ollama-backed processor, and displays a live terminal feed. Press Ctrl+C to stop the services. Use `--no-model` to test without Ollama.
+
+The monitor does not alter Windows proxy settings or install certificates. In a separate test browser profile, configure its HTTP/HTTPS proxy as `127.0.0.1:8080`. For HTTPS inspection, mitmproxy's CA must be trusted by the test browser/environment; while the proxy is running, open `http://mitm.it` in that browser to get the CA instructions. Chrome profiles share Windows certificate trust, so use a disposable Windows account or VM rather than trusting this CA in your everyday account. Never proxy ordinary browsing or real confidential data.
+
+Example Chrome launch for an isolated profile:
 
 ```powershell
-python -m core.worker
+$chrome = "$env:ProgramFiles\Google\Chrome\Application\chrome.exe"
+if (-not (Test-Path $chrome)) {
+    $chrome = "${env:LOCALAPPDATA}\Google\Chrome\Application\chrome.exe"
+}
+if (-not (Test-Path $chrome)) {
+    $chrome = "${env:ProgramFiles(x86)}\Google\Chrome\Application\chrome.exe"
+}
+$profile = Join-Path $env:TEMP ("ChromeMitmTest-" + [guid]::NewGuid().ToString("N"))
+& $chrome "--user-data-dir=$profile" "--proxy-server=http://127.0.0.1:8080" --no-first-run
 ```
 
-By default the worker calls the local `qwen2.5:1.5b` model. Use `--no-model` to run deterministic triage only. The default local database is `storage\episodes.db`. To review it:
+The terminal feed shows file changes, upload candidates, content matches, and episodes. For a one-time view of the database, run `python -m dashboard.app`; add `--watch` to follow updates if the services are running separately.
+
+## Synthetic test
+
+The project includes `data\contracts\confidential_synthetic_proxy_test.txt`, which contains synthetic repeated text only. Start the monitor, launch the isolated proxied browser, then upload that file or paste a continuous excerpt of at least eight words from it into a web form. The file watcher indexes it on startup. A match should appear in the terminal feed and create an episode after the processor runs.
+
+To generate another synthetic test file after the watcher starts:
 
 ```powershell
-python -m streamlit run dashboard\app.py
+Set-Content .\data\contracts\confidential_synthetic_demo.txt `
+  "SYNTHETIC TEST ONLY. No real personal or confidential information."
 ```
 
-Run the unit tests and synthetic evaluation:
+Small pasted text can still match by content even below the upload-size threshold. Multipart uploads and requests with bodies of at least 1 MiB are also recorded as upload candidates. The proxy checks outbound POST/PUT/PATCH bodies and URL query values; it does not inspect response bodies or non-HTTP traffic.
+
+## Content matching scope and privacy
+
+- Supported local file types: UTF-8 text (`.txt`, `.md`, `.csv`, `.log`, `.json`, `.xml`, `.html`, `.yaml`) and PDFs with extractable text. Scanned/image-only PDFs, encrypted PDFs, DOCX, and files over 20 MiB are not fingerprinted.
+- Matching normalizes text and compares hashes of overlapping eight-word phrases. It detects exact copied phrases, not paraphrases; matches can still be coincidental.
+- The file watcher reads supported files locally. The proxy inspects eligible request text in memory. Raw file text and request bodies are neither written to SQLite nor sent to Ollama.
+- SQLite stores fingerprint hashes, paths, event metadata, matched-file paths/counts, model output, and episodes. Fingerprint hashes and paths can still be sensitive; protect the database. There is no automatic purge.
+- HTTPS interception exposes decrypted traffic to the local proxy process. Use only a disposable test browser/account and synthetic data. This system does not block traffic.
+- File open/read events and process/browser-tab attribution are not monitored.
+
+## Configuration and checks
+
+- Destination tiers: `config\domains.yaml`
+- File sensitivity rules: `config\sensitivity_rules.yaml`
+- Database path: `INSIDER_DB_PATH` (default `storage\episodes.db`)
+- Upload-candidate threshold: `INSIDER_UPLOAD_THRESHOLD_BYTES` (default 1 MiB)
+
+Run tests and the small synthetic rule evaluation:
 
 ```powershell
 python -m pytest
 python -m eval.run_eval
 ```
-
-Set `INSIDER_DB_PATH` to use a different local database for all components. `INSIDER_UPLOAD_THRESHOLD_BYTES` changes the network addon's large-request threshold (default 1 MiB).
-
-## Optional network sensor
-
-The mitmproxy addon is not installed by the default requirements. For a test machine/profile you own and have explicitly configured, install mitmproxy separately, set `INSIDER_DB_PATH` if needed, and run:
-
-```powershell
-mitmproxy -s sensors\network_watcher.py
-```
-
-Configure the proxy and trust its CA only for an isolated test profile with synthetic data. This addon does not configure either automatically. It records destination, content type, and declared content length only; it does not persist request bodies. It considers multipart POSTs and requests with a declared body at/above the configured threshold as upload candidates. HTTPS interception may expose traffic to the proxy process; do not use it with real user traffic.
-
-## Privacy and limitations
-
-- Events and episodes remain in a local SQLite database. Paths, destination hosts, and process hints can be sensitive; protect the database. There is no automatic purge; to remove all records, stop the components and remove the database file.
-- The database rejects updates and deletes to the audit tables. This is an application-level guard, not tamper-proof storage.
-- The monitor does not block traffic or enforce policy.
-- Without a prior baseline, deviation is reported as unavailable rather than anomalous.
-- Each episode records temporal-correlation evidence. Lack of filename visibility means correlation may be coincidental.
-- Ollama failures or invalid structured output are recorded and use the deterministic fallback.
-

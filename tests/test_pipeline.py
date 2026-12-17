@@ -1,22 +1,28 @@
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
+import json
 from pathlib import Path
 import sqlite3
+import subprocess
+import sys
 from types import SimpleNamespace
 from unittest.mock import patch
+from urllib.parse import urlencode
 
 import pytest
 
 from agents.tools import domain_risk_lookup, sensitivity_lookup
 from agents.triage_agent import TriageAgent
 from core.correlator import correlate_upload
+from core.content_matcher import LocalContentMatcher
+from core.content_matcher import extract_request_texts
 from core.event_bus import EventBus
-from core.event_schema import EventKind, NormalizedEvent
+from core.event_schema import ContentMatch, EventKind, NormalizedEvent
 from core.orchestrator import Orchestrator
 from decision.escalation_rules import escalation_action
 from eval.run_eval import run_evaluation
 from sensors.file_watcher import FileEventHandler
-from sensors.network_watcher import is_upload_candidate
+from sensors.network_watcher import NetworkWatcher, is_upload_candidate
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -43,6 +49,142 @@ def test_network_upload_candidates_use_metadata_thresholds():
     assert not is_upload_candidate(
         "POST", "application/json", "200", threshold_bytes=1024
     )
+
+
+def test_network_addon_loads_when_invoked_by_file_path(tmp_path):
+    addon_path = ROOT / "sensors" / "network_watcher.py"
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "import runpy, sys; runpy.run_path(sys.argv[1])",
+            str(addon_path),
+        ],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert result.stderr == ""
+
+
+def test_content_index_matches_pasted_json_without_persisting_plaintext(tmp_path):
+    source = tmp_path / "contracts" / "confidential_source.txt"
+    source.parent.mkdir()
+    copied_excerpt = (
+        "amber compass violet river lantern meadow silver harbor "
+        "quietly travels beyond the distant northern ridge"
+    )
+    source.write_text(
+        "SYNTHETIC ONLY. " + copied_excerpt + ". End of synthetic document.",
+        encoding="utf-8",
+    )
+
+    bus = EventBus(":memory:")
+    matcher = LocalContentMatcher(bus)
+    assert matcher.index_file(source) > 0
+
+    body = json.dumps({"messages": [{"content": copied_excerpt}]}).encode("utf-8")
+    class Request:
+        method = "POST"
+        url = "https://chatgpt.com/backend-api/conversation"
+        pretty_host = "chatgpt.com"
+        headers = {
+            "content-type": "application/json",
+            "content-length": str(len(body)),
+        }
+        raw_content = body
+        content = body
+
+        def get_content(self, strict=True):
+            _ = strict
+            return self.raw_content
+
+    NetworkWatcher(bus, matcher).request(SimpleNamespace(request=Request()))
+
+    recorded = bus.all_events()
+    assert len(recorded) == 1
+    assert recorded[0].action == "content_match"
+    assert recorded[0].content_matches == [
+        ContentMatch(file_path=str(source.resolve()), matching_shingles=8)
+    ]
+    payload = bus._connection.execute(
+        "SELECT payload FROM events WHERE event_id = ?",
+        (recorded[0].event_id,),
+    ).fetchone()["payload"]
+    assert copied_excerpt not in payload
+
+    pipeline = Orchestrator(bus, config_directory=ROOT / "config", use_model=False)
+    episode = pipeline.process_network_event(recorded[0])
+    assert episode is not None
+    assert episode["action"] == "flag_for_review"
+    assert episode["correlation"]["type"] == "content_fingerprint"
+    assert copied_excerpt not in str(episode)
+    bus.close()
+
+
+def test_content_index_updates_and_removes_file_fingerprints(tmp_path):
+    source = tmp_path / "confidential_notes.md"
+    source.write_text(
+        "copper mountain keeps the blue signal beyond seven quiet fields",
+        encoding="utf-8",
+    )
+    bus = EventBus(":memory:")
+    matcher = LocalContentMatcher(bus)
+    matcher.index_file(source)
+    excerpt = "copper mountain keeps the blue signal beyond seven quiet fields"
+    assert matcher.find_matches([excerpt])
+
+    matcher.remove_file(source)
+    assert matcher.find_matches([excerpt]) == []
+    bus.close()
+
+
+def test_content_matcher_extracts_multipart_text():
+    excerpt = (
+        "silver maple lantern guides the quiet river toward the northern "
+        "hill under a violet morning sky"
+    )
+    boundary = "synthetic-boundary"
+    body = (
+        f"--{boundary}\r\n"
+        'Content-Disposition: form-data; name="prompt"\r\n'
+        "Content-Type: text/plain; charset=utf-8\r\n\r\n"
+        f"{excerpt}\r\n"
+        f"--{boundary}--\r\n"
+    ).encode("utf-8")
+    texts = extract_request_texts(
+        f"multipart/form-data; boundary={boundary}", body
+    )
+    assert excerpt in texts
+
+
+def test_content_matcher_detects_pasted_search_query(tmp_path):
+    source = tmp_path / "confidential_research.txt"
+    excerpt = "quiet cobalt meadow carries the hidden message across seven distant bridges"
+    source.write_text(excerpt, encoding="utf-8")
+    bus = EventBus(":memory:")
+    matcher = LocalContentMatcher(bus)
+    matcher.index_file(source)
+    query = urlencode({"q": excerpt})
+    class Request:
+        method = "GET"
+        url = f"https://www.google.com/search?{query}"
+        pretty_host = "www.google.com"
+        headers = {}
+        raw_content = None
+        content = None
+
+        def get_content(self, strict=True):
+            _ = strict
+            return self.raw_content
+
+    NetworkWatcher(bus, matcher).request(SimpleNamespace(request=Request()))
+    recorded = bus.all_events()
+    assert len(recorded) == 1
+    assert recorded[0].action == "content_match"
+    assert recorded[0].dest_host == "www.google.com"
+    bus.close()
 
 
 def test_sensitivity_prefers_highest_matching_tier():
@@ -140,8 +282,8 @@ def test_escalation_is_deterministic_and_does_not_ignore_context():
 
 def test_synthetic_evaluation_reports_all_scenarios():
     result = run_evaluation()
-    assert result["scenario_count"] == 4
-    assert result["action_matches"] == 4
+    assert result["scenario_count"] == 5
+    assert result["action_matches"] == 5
 
 
 def test_model_request_contains_only_derived_context():
@@ -149,7 +291,7 @@ def test_model_request_contains_only_derived_context():
         def __enter__(self):
             return self
 
-        def __exit__(self, *args):
+        def __exit__(self, *_args):
             return False
 
         def read(self):
@@ -163,12 +305,16 @@ def test_model_request_contains_only_derived_context():
         "destination_tier": "sanctioned_saas",
         "baseline_deviation": 0.0,
         "file_actions": ["modified"],
+        "content_match": True,
+        "matched_file_count": 1,
         "path": r"C:\private\confidential.txt",
         "request_body": "must not be sent",
+        "matched_text": "private phrase copied from a watched file",
     }
     captured = {}
 
     def fake_urlopen(request, timeout):
+        _ = timeout
         captured.update(__import__("json").loads(request.data))
         return Response()
 
@@ -179,3 +325,4 @@ def test_model_request_contains_only_derived_context():
     prompt = captured["messages"][1]["content"]
     assert "private" not in prompt
     assert "must not be sent" not in prompt
+    assert "copied from a watched file" not in prompt

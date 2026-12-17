@@ -52,16 +52,21 @@ class Orchestrator:
                 user=event.user,
             ),
         )
-        if not recent_files or not event.dest_host:
+        if not (recent_files or event.content_matches) or not event.dest_host:
             return None
 
+        matched_paths = [match.file_path for match in event.content_matches]
+        correlated_paths = [
+            file_event.path or file_event.old_path
+            for file_event in recent_files
+        ]
         sensitivity = max(
             (
                 sensitivity_lookup(
-                    file_event.path or file_event.old_path,
+                    file_path,
                     self.config_directory / "sensitivity_rules.yaml",
                 )
-                for file_event in recent_files
+                for file_path in matched_paths + correlated_paths
             ),
             key={"low": 0, "medium": 1, "high": 2}.__getitem__,
         )
@@ -75,7 +80,12 @@ class Orchestrator:
             "sensitivity_tier": sensitivity,
             "destination_tier": destination_tier,
             "baseline_deviation": deviation,
-            "file_actions": sorted({file_event.action for file_event in recent_files}),
+            "file_actions": sorted(
+                {file_event.action for file_event in recent_files}
+                | ({"content_match"} if event.content_matches else set())
+            ),
+            "content_match": bool(event.content_matches),
+            "matched_file_count": len(event.content_matches),
         }
 
         model_result = None
@@ -85,7 +95,10 @@ class Orchestrator:
             model_result, raw_model_output, model_error = self.triage_agent.classify(context)
         triage = model_result or rule_based_triage(context)
         action = escalation_action(
-            triage.risk_tier, destination_tier, sensitivity
+            triage.risk_tier,
+            destination_tier,
+            sensitivity,
+            content_match=bool(event.content_matches),
         )
         episode = {
             "episode_id": str(uuid4()),
@@ -102,10 +115,17 @@ class Orchestrator:
             "model_error": model_error,
             "raw_model_output": raw_model_output,
             "correlation": {
-                "type": "temporal",
-                "confidence": "low",
+                "type": (
+                    "content_fingerprint"
+                    if event.content_matches
+                    else "temporal"
+                ),
+                "confidence": "medium" if event.content_matches else "low",
                 "window_minutes": 10,
                 "file_event_ids": [file_event.event_id for file_event in recent_files],
+                "content_matches": [
+                    match.model_dump() for match in event.content_matches
+                ],
                 "file_events": [
                     {
                         "timestamp": file_event.timestamp.isoformat(),

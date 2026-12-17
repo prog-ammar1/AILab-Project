@@ -52,6 +52,13 @@ class EventBus:
                 outcome TEXT NOT NULL,
                 FOREIGN KEY(event_id) REFERENCES events(event_id)
             );
+            CREATE TABLE IF NOT EXISTS content_fingerprints (
+                file_path TEXT NOT NULL,
+                fingerprint TEXT NOT NULL,
+                PRIMARY KEY(file_path, fingerprint)
+            );
+            CREATE INDEX IF NOT EXISTS content_fingerprints_value
+                ON content_fingerprints(fingerprint);
             CREATE TRIGGER IF NOT EXISTS events_no_update
             BEFORE UPDATE ON events BEGIN
                 SELECT RAISE(ABORT, 'events are append-only');
@@ -86,6 +93,60 @@ class EventBus:
                 ),
             )
             self._connection.commit()
+
+    def replace_content_fingerprints(
+        self, file_path: str, fingerprints: set[str]
+    ) -> None:
+        with self._lock:
+            try:
+                self._connection.execute("BEGIN IMMEDIATE")
+                self._connection.execute(
+                    "DELETE FROM content_fingerprints WHERE file_path = ?",
+                    (file_path,),
+                )
+                if fingerprints:
+                    self._connection.executemany(
+                        "INSERT INTO content_fingerprints(file_path, fingerprint) "
+                        "VALUES (?, ?)",
+                        ((file_path, fingerprint) for fingerprint in fingerprints),
+                    )
+                self._connection.commit()
+            except sqlite3.Error:
+                self._connection.rollback()
+                raise
+
+    def remove_content_fingerprints(self, file_path: str) -> None:
+        self.replace_content_fingerprints(file_path, set())
+
+    def content_index_paths(self) -> list[str]:
+        with self._lock:
+            rows = self._connection.execute(
+                "SELECT DISTINCT file_path FROM content_fingerprints"
+            ).fetchall()
+        return [row["file_path"] for row in rows]
+
+    def find_content_fingerprint_matches(
+        self, fingerprints: set[str]
+    ) -> dict[str, int]:
+        if not fingerprints:
+            return {}
+        counts: dict[str, int] = {}
+        values = list(fingerprints)
+        with self._lock:
+            for offset in range(0, len(values), 500):
+                batch = values[offset : offset + 500]
+                placeholders = ",".join("?" for _ in batch)
+                rows = self._connection.execute(
+                    "SELECT file_path, COUNT(*) AS match_count "
+                    "FROM content_fingerprints "
+                    f"WHERE fingerprint IN ({placeholders}) "
+                    "GROUP BY file_path",
+                    batch,
+                ).fetchall()
+                for row in rows:
+                    file_path = row["file_path"]
+                    counts[file_path] = counts.get(file_path, 0) + row["match_count"]
+        return counts
 
     def events_since(
         self,
@@ -123,6 +184,42 @@ class EventBus:
                     (user,),
                 ).fetchall()
         return [NormalizedEvent.model_validate_json(row["payload"]) for row in rows]
+
+    def recent_events(self, *, limit: int = 50) -> list[NormalizedEvent]:
+        if limit < 1:
+            raise ValueError("limit must be positive")
+        with self._lock:
+            rows = self._connection.execute(
+                "SELECT payload FROM events ORDER BY timestamp DESC LIMIT ?",
+                (limit,),
+            ).fetchall()
+        return [
+            NormalizedEvent.model_validate_json(row["payload"])
+            for row in reversed(rows)
+        ]
+
+    def dashboard_metrics(self) -> dict[str, Any]:
+        with self._lock:
+            event_rows = self._connection.execute(
+                "SELECT kind, COUNT(*) AS count FROM events GROUP BY kind"
+            ).fetchall()
+            episode_rows = self._connection.execute(
+                "SELECT risk_tier, COUNT(*) AS count FROM episodes "
+                "GROUP BY risk_tier"
+            ).fetchall()
+            episode_totals = self._connection.execute(
+                "SELECT COUNT(*) AS total, "
+                "SUM(CASE WHEN action != 'log_only' THEN 1 ELSE 0 END) AS alerts "
+                "FROM episodes"
+            ).fetchone()
+        return {
+            "events": {row["kind"]: row["count"] for row in event_rows},
+            "episodes": {
+                row["risk_tier"]: row["count"] for row in episode_rows
+            },
+            "episode_count": episode_totals["total"],
+            "alert_count": episode_totals["alerts"] or 0,
+        }
 
     def pending_network_events(
         self, *, limit: int = 100, grace_seconds: float = 5

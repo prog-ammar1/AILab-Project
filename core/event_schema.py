@@ -10,6 +10,13 @@ class EventKind(str, Enum):
     NETWORK = "network"
 
 
+class ContentMatch(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    file_path: str
+    matching_shingles: int = Field(ge=1)
+
+
 class NormalizedEvent(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -24,6 +31,7 @@ class NormalizedEvent(BaseModel):
     dest_host: str | None = None
     content_type: str | None = None
     process_hint: str | None = None
+    content_matches: list[ContentMatch] = Field(default_factory=list)
 
     @field_validator("timestamp")
     @classmethod
