@@ -16,7 +16,7 @@ From the project directory, close any older watcher, worker, or mitmproxy termin
 python -m core.application --watch-directory data
 ```
 
-This indexes supported files already in `data`, watches for changes, starts mitmdump on `127.0.0.1:8080`, starts the Ollama-backed processor, and displays a live terminal feed. Press Ctrl+C to stop the services. Use `--no-model` to test without Ollama.
+This indexes supported files already in `data`, watches for changes, starts mitmdump on `127.0.0.1:8080`, starts the Ollama-backed processor, and opens the live dashboard at `http://127.0.0.1:8765`. The dashboard includes indexed-file, request, match, and alert summaries; searchable/filterable activity; risk distribution; and recent review episodes. It refreshes automatically and is served only on localhost. Press Ctrl+C in the terminal to stop all services. Use `--no-model` to test without Ollama or `--no-browser` to start the dashboard without opening a browser tab.
 
 The monitor does not alter Windows proxy settings or install certificates. In a separate test browser profile, configure its HTTP/HTTPS proxy as `127.0.0.1:8080`. For HTTPS inspection, mitmproxy's CA must be trusted by the test browser/environment; while the proxy is running, open `http://mitm.it` in that browser to get the CA instructions. Chrome profiles share Windows certificate trust, so use a disposable Windows account or VM rather than trusting this CA in your everyday account. Never proxy ordinary browsing or real confidential data.
 
@@ -34,7 +34,7 @@ $profile = Join-Path $env:TEMP ("ChromeMitmTest-" + [guid]::NewGuid().ToString("
 & $chrome "--user-data-dir=$profile" "--proxy-server=http://127.0.0.1:8080" --no-first-run
 ```
 
-The terminal feed shows file changes, upload candidates, content matches, and episodes. For a one-time view of the database, run `python -m dashboard.app`; add `--watch` to follow updates if the services are running separately.
+For a one-time terminal snapshot of the database, run `python -m dashboard.app`; add `--watch` to follow updates if the services are running separately. To use the browser dashboard independently, run `python -m dashboard.web`.
 
 ## Synthetic test
 

@@ -57,6 +57,7 @@
     .nav-link svg { width: 17px; height: 17px; opacity: .8; }
     .nav-link:hover { color: #fff; background: rgba(255,255,255,.055); }
     .nav-link.active { color: #ddfff8; background: rgba(14,170,145,.16); box-shadow: inset 2px 0 #28d3b3; }
+    .nav-count { margin-left: auto; color: #c8d4e8; font-size: 10px; font-variant-numeric: tabular-nums; }
     .sidebar-spacer { flex: 1; }
     .privacy-card {
       padding: 15px 14px; border: 1px solid rgba(207,222,247,.11); border-radius: 13px;
@@ -77,6 +78,7 @@
     }
     .local-pill { color: #53627d; background: #fff; border: 1px solid var(--line); }
     .live-pill { color: #09836e; background: var(--teal-wash); }
+    .connection-error { color: #b7464f; background: var(--red-wash); }
     .live-dot { width: 7px; height: 7px; border-radius: 50%; background: #17b497; box-shadow: 0 0 0 4px rgba(23,180,151,.12); }
     .top-button {
       display: inline-flex; align-items: center; gap: 8px; border: 1px solid var(--line); border-radius: 9px;
@@ -202,7 +204,9 @@
       .nav { display: flex; overflow-x: auto; gap: 5px; margin-top: 14px; }
       .nav-link { width: auto; flex: none; padding: 9px 11px; }
       .main { padding: 23px 20px 35px; }
-      .topbar { margin-bottom: 25px; }
+      .topbar { flex-wrap: wrap; margin-bottom: 25px; }
+      .crumb { white-space: nowrap; }
+      .top-actions { flex-wrap: wrap; justify-content: flex-end; }
       .content-grid { grid-template-columns: 1fr; }
       .content-side { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
       .panel + .panel { margin-top: 0; }
@@ -370,7 +374,7 @@
   <div id="toast" class="toast" role="status" hidden></div>
 
   <script>
-    const state = { data: null, filter: "all", query: "", paused: false, timer: null };
+    const state = { data: null, filter: "all", query: "", paused: false, showAllEpisodes: false, timer: null };
     const $ = (id) => document.getElementById(id);
     const escapeHtml = (value) => String(value ?? "").replace(/[&<>"']/g, (char) => ({
       "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
@@ -421,20 +425,23 @@
 
     function renderEpisodes() {
       const episodes = state.data?.episodes || [];
-      $("episode-list").innerHTML = episodes.slice(0, 5).map((episode) => {
+      const visibleEpisodes = state.showAllEpisodes ? episodes : episodes.slice(0, 5);
+      $("episode-list").innerHTML = visibleEpisodes.map((episode) => {
         const tier = ["high", "medium", "low"].includes(episode.risk_tier) ? episode.risk_tier : "low";
         const evidence = episode.matched_files.length
           ? `Matched ${episode.matched_files.map(escapeHtml).join(", ")}`
           : episode.correlation_type === "temporal" ? "Time-window correlation" : "Monitor rule";
+        const triageSource = episode.triage_source === "ollama" ? "Qwen · local" : "Rule fallback";
         return `<article class="episode">
           <div class="episode-top"><span class="episode-host" title="${escapeHtml(episode.host)}">${escapeHtml(episode.host)}</span><span class="risk-badge ${tier}">${escapeHtml(tier)} risk</span></div>
           <div class="episode-action">${escapeHtml(actionText(episode.action))}</div>
           <div class="episode-copy">${escapeHtml(episode.justification)}</div>
-          <div class="episode-meta"><span>${escapeHtml(evidence)}</span><time>${localTime(episode.timestamp)}</time></div>
+          <div class="episode-meta"><span>${escapeHtml(evidence)}</span><span>${triageSource}</span><time>${localTime(episode.timestamp)}</time></div>
         </article>`;
       }).join("");
       $("episode-empty").hidden = episodes.length !== 0;
       $("nav-alert-count").textContent = episodes.length ? number(episodes.length) : "";
+      $("view-alerts").textContent = state.showAllEpisodes ? "Show fewer" : "View all";
     }
 
     function renderRisk() {
@@ -462,9 +469,11 @@
       $("updated-at").textContent = `Updated ${localTime(data.updated_at)}`;
       $("connection-label").textContent = "Monitor online";
       $("connection-pill").classList.add("live-pill");
+      $("connection-pill").classList.remove("connection-error");
       renderActivity();
       renderEpisodes();
       renderRisk();
+      startUpdates();
     }
 
     async function refresh() {
@@ -476,6 +485,7 @@
       } catch (error) {
         $("connection-label").textContent = "Connection issue";
         $("connection-pill").classList.remove("live-pill");
+        $("connection-pill").classList.add("connection-error");
         $("updated-at").textContent = "Could not reach the local monitor";
         $("toast").textContent = error.message || "Could not refresh dashboard data.";
         $("toast").hidden = false;
@@ -485,7 +495,8 @@
 
     function startUpdates() {
       if (state.timer) window.clearInterval(state.timer);
-      state.timer = window.setInterval(() => { if (!state.paused) refresh(); }, 2500);
+      const interval = Math.max(500, Number(state.data?.config?.refresh_seconds || 2.5) * 1000);
+      state.timer = window.setInterval(() => { if (!state.paused) refresh(); }, interval);
     }
 
     $("refresh-button").addEventListener("click", refresh);
@@ -516,7 +527,8 @@
       });
     });
     $("view-alerts").addEventListener("click", () => {
-      document.querySelector('[data-scroll="episodes"]').click();
+      state.showAllEpisodes = !state.showAllEpisodes;
+      renderEpisodes();
     });
 
     refresh();

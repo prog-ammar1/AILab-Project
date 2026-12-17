@@ -1,6 +1,5 @@
 import argparse
 import json
-import logging
 import threading
 import webbrowser
 from datetime import datetime, timezone
@@ -11,7 +10,6 @@ from urllib.parse import urlsplit
 from core.event_bus import EventBus, default_database_path
 from core.event_schema import EventKind, NormalizedEvent
 
-logger = logging.getLogger(__name__)
 HTML_PATH = Path(__file__).with_name("index.html")
 
 
@@ -56,6 +54,7 @@ def dashboard_payload(
     proxy_port: int,
     model: str,
     model_enabled: bool,
+    refresh_seconds: float,
 ) -> dict:
     events = bus.recent_events(limit=80)
     indexed_files = 0
@@ -74,6 +73,7 @@ def dashboard_payload(
             "proxy_address": f"127.0.0.1:{proxy_port}",
             "model": model if model_enabled else "Rule-based mode",
             "model_enabled": model_enabled,
+            "refresh_seconds": refresh_seconds,
         },
         "stats": {
             "indexed_files": indexed_files,
@@ -101,11 +101,25 @@ def create_server(
     model: str,
     model_enabled: bool,
     ui_port: int,
+    refresh_seconds: float = 2.5,
 ) -> ThreadingHTTPServer:
     index_html = HTML_PATH.read_bytes()
 
     class DashboardHandler(BaseHTTPRequestHandler):
         def do_GET(self) -> None:
+            host_header = self.headers.get("Host", "")
+            try:
+                parsed_host = urlsplit("//" + host_header)
+                valid_host = (
+                    parsed_host.hostname in {"127.0.0.1", "localhost"}
+                    and parsed_host.port == self.server.server_port
+                )
+            except ValueError:
+                valid_host = False
+            if not valid_host:
+                self.send_error(403, "Dashboard accepts local hostnames only")
+                return
+
             path = urlsplit(self.path).path
             if path == "/":
                 self._send(200, index_html, "text/html; charset=utf-8")
@@ -117,6 +131,7 @@ def create_server(
                     proxy_port=proxy_port,
                     model=model,
                     model_enabled=model_enabled,
+                    refresh_seconds=refresh_seconds,
                 )
                 body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
                 self._send(200, body, "application/json; charset=utf-8")
@@ -144,7 +159,7 @@ def create_server(
                 self.wfile.write(body)
 
         def log_message(self, _format: str, *args: object) -> None:
-            return
+            _ = _format, args
 
     class LocalDashboardServer(ThreadingHTTPServer):
         allow_reuse_address = True
@@ -165,6 +180,7 @@ def serve(
     model_enabled: bool,
     ui_port: int,
     open_browser: bool = True,
+    refresh_seconds: float = 2.5,
 ) -> None:
     server = create_server(
         bus,
@@ -173,6 +189,7 @@ def serve(
         model=model,
         model_enabled=model_enabled,
         ui_port=ui_port,
+        refresh_seconds=refresh_seconds,
     )
     address = f"http://127.0.0.1:{ui_port}"
     print(f"Dashboard: {address}")
@@ -201,11 +218,14 @@ def main() -> None:
     parser.add_argument("--proxy-port", type=int, default=8080)
     parser.add_argument("--ui-port", type=int, default=8765)
     parser.add_argument("--model", default="qwen2.5:1.5b")
+    parser.add_argument("--refresh-seconds", type=float, default=2.5)
     parser.add_argument("--no-model", action="store_true")
     parser.add_argument("--no-browser", action="store_true")
     args = parser.parse_args()
     if not 1 <= args.ui_port <= 65535:
         parser.error("--ui-port must be between 1 and 65535")
+    if args.refresh_seconds <= 0:
+        parser.error("--refresh-seconds must be positive")
 
     bus = EventBus(args.database)
     try:
@@ -217,6 +237,7 @@ def main() -> None:
             model_enabled=not args.no_model,
             ui_port=args.ui_port,
             open_browser=not args.no_browser,
+            refresh_seconds=args.refresh_seconds,
         )
     except KeyboardInterrupt:
         print("\nStopping dashboard.")

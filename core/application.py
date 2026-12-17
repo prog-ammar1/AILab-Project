@@ -67,7 +67,7 @@ def _stop_process(process: subprocess.Popen | None) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(
-        description="Run the local file monitor, proxy sensor, triage worker, and terminal feed."
+        description="Run the local file monitor, proxy sensor, triage worker, and web dashboard."
     )
     parser.add_argument("--watch-directory", type=Path, default=PROJECT_ROOT / "data")
     parser.add_argument("--database", type=Path, default=default_database_path())
@@ -76,7 +76,7 @@ def main() -> None:
     parser.add_argument("--ui-port", type=int, default=8765)
     parser.add_argument("--no-model", action="store_true")
     parser.add_argument("--no-browser", action="store_true")
-    parser.add_argument("--refresh-seconds", type=float, default=1.0)
+    parser.add_argument("--refresh-seconds", type=float, default=2.5)
     args = parser.parse_args()
     root = args.watch_directory.expanduser().resolve()
     if not root.is_dir():
@@ -160,6 +160,7 @@ def main() -> None:
             model_enabled=not args.no_model,
             ui_port=args.ui_port,
             open_browser=not args.no_browser,
+            refresh_seconds=args.refresh_seconds,
         )
     except KeyboardInterrupt:
         print("\nStopping local monitor.")
