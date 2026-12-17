@@ -151,6 +151,7 @@
     }
     .kind-badge.file { color: #5573c6; background: #f0f3ff; }
     .kind-badge.network { color: #07816e; background: #edf9f6; }
+    .kind-badge.removable { color: #a76c16; background: var(--amber-wash); }
     .action-badge.match { color: #b94a51; background: var(--red-wash); }
     .action-badge.candidate { color: #ad7118; background: var(--amber-wash); }
     .action-badge.normal { color: #68758d; background: #f2f4f7; }
@@ -301,15 +302,15 @@
       <section class="metrics" aria-label="Monitoring summary">
         <article class="metric">
           <div class="metric-head"><span class="metric-label">Files indexed</span><span class="metric-icon teal"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M5 3h9l5 5v13H5z"/><path d="M14 3v6h5M8 14h8m-8 3h8"/></svg></span></div>
-          <div id="metric-files" class="metric-value">—</div><div class="metric-foot">Supported documents in watch folder</div>
+          <div id="metric-files" class="metric-value">—</div><div class="metric-foot">Files within the 20 MiB scan limit</div>
         </article>
         <article class="metric">
           <div class="metric-head"><span class="metric-label">Requests recorded</span><span class="metric-icon blue"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18m0-18a14 14 0 0 0 0 18"/></svg></span></div>
           <div id="metric-requests" class="metric-value">—</div><div class="metric-foot">Upload candidates and content matches</div>
         </article>
         <article class="metric">
-          <div class="metric-head"><span class="metric-label">Recent content matches</span><span class="metric-icon amber"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 5 5M8 11h6m-3-3v6"/></svg></span></div>
-          <div id="metric-matches" class="metric-value">—</div><div class="metric-foot">Among the latest 80 recorded events</div>
+          <div class="metric-head"><span class="metric-label">Recent matches</span><span class="metric-icon amber"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 5 5M8 11h6m-3-3v6"/></svg></span></div>
+          <div id="metric-matches" class="metric-value">—</div><div class="metric-foot">Web content and file-copy matches</div>
         </article>
         <article class="metric">
           <div class="metric-head"><span class="metric-label">Alerts raised</span><span class="metric-icon red"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9m-8 12h4"/></svg></span></div>
@@ -364,6 +365,7 @@
             <div class="config-item"><span class="config-key">Watch folder</span><span id="config-folder" class="config-value">—</span></div>
             <div class="config-item"><span class="config-key">Proxy listener</span><span id="config-proxy" class="config-value">—</span></div>
             <div class="config-item"><span class="config-key">Triage</span><span id="config-model" class="config-value">—</span></div>
+            <div class="config-item"><span class="config-key">USB monitoring</span><span id="config-usb" class="config-value">—</span></div>
             <div class="config-item"><span class="config-key">Data handling</span><span class="config-value config-status">Local only</span></div>
           </section>
         </div>
@@ -387,12 +389,23 @@
     const actionText = (action) => ({
       content_match: "Content match",
       upload_candidate: "Upload candidate",
+      copy_detected: "Copy detected",
+      copy_renamed: "Copy renamed",
+      copy_modified: "Copy modified",
+      copy_deleted: "Copy deleted",
+      removable_drive_connected: "USB connected",
+      removable_drive_disconnected: "USB removed",
       created: "File created",
       modified: "File changed",
       moved: "File moved",
       deleted: "File deleted"
     })[action] || String(action || "Activity").replaceAll("_", " ");
-    const actionClass = (action) => action === "content_match" ? "match" : action === "upload_candidate" ? "candidate" : "normal";
+    const actionClass = (action) =>
+      ["content_match", "copy_detected", "copy_renamed"].includes(action)
+        ? "match"
+        : ["upload_candidate", "removable_drive_connected"].includes(action)
+          ? "candidate"
+          : "normal";
     const iconFor = (kind) => kind === "file"
       ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M5 3h9l5 5v13H5z"/><path d="M14 3v6h5"/></svg>'
       : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18"/></svg>';
@@ -403,18 +416,22 @@
       const filtered = events.filter((event) => {
         const byKind = state.filter === "all" ||
           (state.filter === "match" ? event.matched_files.length > 0 : event.kind === state.filter);
-        const text = `${event.target} ${event.action} ${event.matched_files.join(" ")}`.toLowerCase();
+        const text = `${event.target} ${event.action} ${event.device_label || ""} ${event.matched_files.join(" ")}`.toLowerCase();
         return byKind && (!query || text.includes(query));
       });
       $("activity-rows").innerHTML = filtered.map((event) => {
         const kind = event.kind === "file" ? "file" : "network";
+        const kindLabel = event.storage_type === "removable"
+          ? "USB"
+          : kind === "file" ? "File" : "Network";
         const meta = event.matched_files.length
-          ? `Matched: ${event.matched_files.map(escapeHtml).join(", ")}`
+          ? `Matches: ${event.matched_files.map(escapeHtml).join(", ")}`
+          : event.device_label ? escapeHtml(event.device_label)
           : event.size ? `${number(event.size)} bytes` : "Local event metadata";
         const signal = actionText(event.action);
         return `<tr>
           <td><div class="event-main"><span class="event-icon ${kind}">${iconFor(kind)}</span><div><div class="event-name">${escapeHtml(event.target)}</div><div class="event-meta">${meta}</div></div></div></td>
-          <td><span class="kind-badge ${kind}">${kind === "file" ? "File" : "Network"}</span></td>
+          <td><span class="kind-badge ${event.storage_type === "removable" ? "removable" : kind}">${kindLabel}</span></td>
           <td><span class="action-badge ${actionClass(event.action)}">${escapeHtml(signal)}</span></td>
           <td>${localTime(event.timestamp)}</td>
         </tr>`;
@@ -466,6 +483,10 @@
       $("config-folder").textContent = data.config.watch_directory;
       $("config-proxy").textContent = data.config.proxy_address;
       $("config-model").textContent = data.config.model;
+      $("config-usb").textContent = data.config.usb_monitor_enabled
+        ? "Watching removable drives"
+        : "Not active";
+      $("config-usb").classList.toggle("config-status", data.config.usb_monitor_enabled);
       $("updated-at").textContent = `Updated ${localTime(data.updated_at)}`;
       $("connection-label").textContent = "Monitor online";
       $("connection-pill").classList.add("live-pill");

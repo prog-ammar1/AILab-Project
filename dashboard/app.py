@@ -9,9 +9,20 @@ from core.event_schema import EventKind, NormalizedEvent
 def _event_line(event: NormalizedEvent) -> str:
     timestamp = event.timestamp.strftime("%H:%M:%S UTC")
     if event.kind == EventKind.FILE:
-        filename = Path(event.path or event.old_path or "").name
+        filename = (
+            event.device_label
+            if event.action.startswith("removable_drive_") and event.device_label
+            else Path(event.path or event.old_path or "").name
+        )
         size = f" ({event.size} bytes)" if event.size is not None else ""
-        return f"{timestamp} FILE {event.action}: {filename}{size}"
+        duplicate_summary = ""
+        if event.duplicate_paths:
+            sources = ", ".join(Path(path).name for path in event.duplicate_paths)
+            duplicate_summary = f"; matches {sources}"
+        return (
+            f"{timestamp} FILE {event.action}: {filename}{size}"
+            f"{duplicate_summary}"
+        )
 
     match_summary = ""
     if event.content_matches:
@@ -28,8 +39,13 @@ def _event_line(event: NormalizedEvent) -> str:
 
 def _episode_line(episode: dict) -> str:
     timestamp = episode["timestamp"]
-    matched_files = episode["correlation"].get("content_matches", [])
-    if matched_files:
+    correlation = episode["correlation"]
+    duplicate_paths = correlation.get("duplicate_paths", [])
+    matched_files = correlation.get("content_matches", [])
+    if duplicate_paths:
+        files = ", ".join(Path(path).name for path in duplicate_paths)
+        evidence = f"; copy matches: {files}"
+    elif matched_files:
         files = ", ".join(
             Path(match["file_path"]).name for match in matched_files
         )

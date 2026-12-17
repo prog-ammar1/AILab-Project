@@ -31,6 +31,56 @@ class Orchestrator:
             return None
         return self.process_network_event(event, history=history)
 
+    def process_file_copy_event(self, event: NormalizedEvent) -> dict:
+        if event.kind != EventKind.FILE or not event.duplicate_paths:
+            raise ValueError("file copy processing requires matched source paths")
+        tiers = [
+            sensitivity_lookup(
+                path,
+                self.config_directory / "sensitivity_rules.yaml",
+            )
+            for path in event.duplicate_paths
+        ]
+        sensitivity = max(tiers, key={"low": 0, "medium": 1, "high": 2}.__getitem__)
+        risk_tier = "high" if sensitivity == "high" else "medium"
+        action = "flag_for_review" if risk_tier == "high" else "notify_analyst"
+        destination_tier = (
+            "removable_media"
+            if event.storage_type == "removable"
+            else "monitored_folder"
+        )
+        destination = event.device_label or str(Path(event.path or "").parent)
+        episode = {
+            "episode_id": str(uuid4()),
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "user": event.user,
+            "dest_host": destination,
+            "risk_tier": risk_tier,
+            "action": action,
+            "sensitivity_tier": sensitivity,
+            "destination_tier": destination_tier,
+            "baseline_deviation": 0.0,
+            "triage_source": "deterministic_file_match",
+            "justification": (
+                "A copied file matches monitored content by SHA-256."
+                if event.duplicate_method in {"sha256", "sha256+text_fingerprint"}
+                else "A strong text-fingerprint overlap with monitored content was detected."
+            ),
+            "correlation": {
+                "type": "file_duplicate",
+                "confidence": (
+                    "high"
+                    if event.duplicate_method in {"sha256", "sha256+text_fingerprint"}
+                    else "medium"
+                ),
+                "duplicate_method": event.duplicate_method,
+                "copy_path": event.path,
+                "duplicate_paths": event.duplicate_paths,
+            },
+        }
+        self.bus.append_episode(episode)
+        return episode
+
     def process_network_event(
         self,
         event: NormalizedEvent,
@@ -85,6 +135,9 @@ class Orchestrator:
                 | ({"content_match"} if event.content_matches else set())
             ),
             "content_match": bool(event.content_matches),
+            "exact_content_match": any(
+                match.match_method == "sha256" for match in event.content_matches
+            ),
             "matched_file_count": len(event.content_matches),
         }
 
@@ -120,7 +173,13 @@ class Orchestrator:
                     if event.content_matches
                     else "temporal"
                 ),
-                "confidence": "medium" if event.content_matches else "low",
+                "confidence": (
+                    "high"
+                    if context["exact_content_match"]
+                    else "medium"
+                    if event.content_matches
+                    else "low"
+                ),
                 "window_minutes": 10,
                 "file_event_ids": [file_event.event_id for file_event in recent_files],
                 "content_matches": [

@@ -1,5 +1,6 @@
 from datetime import datetime, timezone
 from enum import Enum
+from typing import Literal
 from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -14,7 +15,8 @@ class ContentMatch(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     file_path: str
-    matching_shingles: int = Field(ge=1)
+    matching_shingles: int = Field(ge=0)
+    match_method: Literal["text_fingerprint", "sha256"] = "text_fingerprint"
 
 
 class NormalizedEvent(BaseModel):
@@ -32,6 +34,10 @@ class NormalizedEvent(BaseModel):
     content_type: str | None = None
     process_hint: str | None = None
     content_matches: list[ContentMatch] = Field(default_factory=list)
+    duplicate_paths: list[str] = Field(default_factory=list)
+    duplicate_method: str | None = None
+    storage_type: str | None = None
+    device_label: str | None = None
 
     @field_validator("timestamp")
     @classmethod

@@ -11,7 +11,11 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from core.event_bus import EventBus, default_database_path
-from core.content_matcher import LocalContentMatcher, extract_request_texts
+from core.content_matcher import (
+    LocalContentMatcher,
+    extract_request_digests,
+    extract_request_texts,
+)
 from core.event_schema import EventKind, NormalizedEvent
 
 UPLOAD_THRESHOLD_BYTES = int(os.environ.get("INSIDER_UPLOAD_THRESHOLD_BYTES", "1048576"))
@@ -70,8 +74,10 @@ class NetworkWatcher:
             return
 
         request_texts: list[str] = []
+        request_digests: set[str] = set()
         if method in {"POST", "PUT", "PATCH"} and body:
             request_texts.extend(extract_request_texts(content_type, body))
+            request_digests = extract_request_digests(content_type, body)
         if query:
             request_texts.extend(
                 value
@@ -79,12 +85,15 @@ class NetworkWatcher:
             )
 
         matches = []
-        if request_texts:
+        if request_texts or request_digests:
             if self.bus is None:
                 self.bus = EventBus(default_database_path())
             if self.content_matcher is None:
                 self.content_matcher = LocalContentMatcher(self.bus)
-            matches = self.content_matcher.find_matches(request_texts)
+            matches = self.content_matcher.find_matches(
+                request_texts,
+                digests=request_digests,
+            )
         if not candidate and not matches:
             return
         if self.bus is None:

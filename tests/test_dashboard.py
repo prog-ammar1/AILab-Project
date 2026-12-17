@@ -29,6 +29,18 @@ def test_local_dashboard_serves_sanitized_activity_and_episode_data(tmp_path):
         ],
     )
     bus.append_event(event)
+    bus.append_event(
+        NormalizedEvent(
+            kind=EventKind.FILE,
+            action="copy_detected",
+            user="test-user",
+            path=str(tmp_path / "usb" / "renamed-copy.bin"),
+            duplicate_paths=[str(watched_file.resolve())],
+            duplicate_method="sha256",
+            storage_type="removable",
+            device_label="USB drive (E:)",
+        )
+    )
     bus.append_episode(
         {
             "episode_id": "test-episode",
@@ -61,6 +73,7 @@ def test_local_dashboard_serves_sanitized_activity_and_episode_data(tmp_path):
         model="qwen2.5:1.5b",
         model_enabled=True,
         ui_port=0,
+        usb_monitor_enabled=True,
     )
     thread = Thread(target=server.serve_forever, daemon=True)
     thread.start()
@@ -83,7 +96,14 @@ def test_local_dashboard_serves_sanitized_activity_and_episode_data(tmp_path):
         else:
             raise AssertionError("Dashboard accepted a non-local Host header")
         assert payload["stats"]["indexed_files"] == 1
-        assert payload["stats"]["recent_matches"] == 1
+        assert payload["stats"]["recent_matches"] == 2
+        assert payload["config"]["usb_monitor_enabled"] is True
+        copy_event = next(
+            item for item in payload["events"] if item["action"] == "copy_detected"
+        )
+        assert copy_event["target"] == "renamed-copy.bin"
+        assert copy_event["matched_files"] == [watched_file.name]
+        assert str(watched_file.resolve()) not in json.dumps(copy_event)
         assert payload["episodes"][0]["action"] == "flag_for_review"
         assert payload["episodes"][0]["matched_files"] == [watched_file.name]
         assert str(watched_file.resolve()) not in json.dumps(payload)

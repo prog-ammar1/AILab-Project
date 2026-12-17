@@ -123,6 +123,56 @@ def test_content_index_matches_pasted_json_without_persisting_plaintext(tmp_path
     bus.close()
 
 
+@pytest.mark.parametrize("multipart", [False, True])
+def test_network_watcher_matches_exact_binary_upload_by_sha256(tmp_path, multipart):
+    source = tmp_path / "confidential_image.bin"
+    payload = b"\x00synthetic binary file content\xff"
+    source.write_bytes(payload)
+
+    if multipart:
+        boundary = "synthetic-boundary"
+        body = (
+            f"--{boundary}\r\n"
+            'Content-Disposition: form-data; name="file"; filename="upload.bin"\r\n'
+            "Content-Type: application/octet-stream\r\n\r\n"
+        ).encode("ascii") + payload + f"\r\n--{boundary}--\r\n".encode("ascii")
+        content_type = f"multipart/form-data; boundary={boundary}"
+    else:
+        body = payload
+        content_type = "application/octet-stream"
+
+    bus = EventBus(":memory:")
+    matcher = LocalContentMatcher(bus)
+    matcher.index_file(source)
+
+    class Request:
+        method = "POST"
+        url = "https://example.com/upload"
+        pretty_host = "example.com"
+        headers = {
+            "content-type": content_type,
+            "content-length": str(len(body)),
+        }
+
+        def get_content(self, strict=True):
+            _ = strict
+            return body
+
+    NetworkWatcher(bus, matcher).request(SimpleNamespace(request=Request()))
+
+    recorded = bus.all_events()
+    assert len(recorded) == 1
+    assert recorded[0].action == "content_match"
+    assert recorded[0].content_matches == [
+        ContentMatch(
+            file_path=str(source.resolve()),
+            matching_shingles=0,
+            match_method="sha256",
+        )
+    ]
+    bus.close()
+
+
 def test_content_index_updates_and_removes_file_fingerprints(tmp_path):
     source = tmp_path / "confidential_notes.md"
     source.write_text(

@@ -15,7 +15,17 @@ HTML_PATH = Path(__file__).with_name("index.html")
 
 def _event_record(event: NormalizedEvent) -> dict:
     is_file = event.kind == EventKind.FILE
-    filename = Path(event.path or event.old_path or "").name if is_file else ""
+    device_event = event.action in {
+        "removable_drive_connected",
+        "removable_drive_disconnected",
+    }
+    filename = (
+        event.device_label
+        if device_event and event.device_label
+        else Path(event.path or event.old_path or "").name
+        if is_file
+        else ""
+    )
     return {
         "id": event.event_id,
         "timestamp": event.timestamp.isoformat(),
@@ -24,8 +34,12 @@ def _event_record(event: NormalizedEvent) -> dict:
         "target": filename or event.dest_host or "Unknown destination",
         "size": event.size,
         "matched_files": [
+            Path(path).name for path in event.duplicate_paths
+        ] or [
             Path(match.file_path).name for match in event.content_matches
         ],
+        "storage_type": event.storage_type,
+        "device_label": event.device_label,
     }
 
 
@@ -41,6 +55,9 @@ def _episode_record(episode: dict) -> dict:
         "triage_source": episode.get("triage_source", "unknown"),
         "correlation_type": correlation.get("type", "unknown"),
         "matched_files": [
+            Path(path).name for path in correlation.get("duplicate_paths", [])
+        ]
+        or [
             Path(match["file_path"]).name
             for match in correlation.get("content_matches", [])
         ],
@@ -55,6 +72,7 @@ def dashboard_payload(
     model: str,
     model_enabled: bool,
     refresh_seconds: float,
+    usb_monitor_enabled: bool,
 ) -> dict:
     events = bus.recent_events(limit=80)
     indexed_files = 0
@@ -74,6 +92,7 @@ def dashboard_payload(
             "model": model if model_enabled else "Rule-based mode",
             "model_enabled": model_enabled,
             "refresh_seconds": refresh_seconds,
+            "usb_monitor_enabled": usb_monitor_enabled,
         },
         "stats": {
             "indexed_files": indexed_files,
@@ -82,7 +101,9 @@ def dashboard_payload(
             "episodes": metrics["episode_count"],
             "risk_levels": metrics["episodes"],
             "recent_matches": sum(
-                event.action == "content_match" for event in events
+                event.action
+                in {"content_match", "copy_detected", "copy_renamed"}
+                for event in events
             ),
         },
         "events": [_event_record(event) for event in reversed(events)],
@@ -102,6 +123,7 @@ def create_server(
     model_enabled: bool,
     ui_port: int,
     refresh_seconds: float = 2.5,
+    usb_monitor_enabled: bool = False,
 ) -> ThreadingHTTPServer:
     index_html = HTML_PATH.read_bytes()
 
@@ -132,6 +154,7 @@ def create_server(
                     model=model,
                     model_enabled=model_enabled,
                     refresh_seconds=refresh_seconds,
+                    usb_monitor_enabled=usb_monitor_enabled,
                 )
                 body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
                 self._send(200, body, "application/json; charset=utf-8")
@@ -181,6 +204,7 @@ def serve(
     ui_port: int,
     open_browser: bool = True,
     refresh_seconds: float = 2.5,
+    usb_monitor_enabled: bool = False,
 ) -> None:
     server = create_server(
         bus,
@@ -190,6 +214,7 @@ def serve(
         model_enabled=model_enabled,
         ui_port=ui_port,
         refresh_seconds=refresh_seconds,
+        usb_monitor_enabled=usb_monitor_enabled,
     )
     address = f"http://127.0.0.1:{ui_port}"
     print(f"Dashboard: {address}")

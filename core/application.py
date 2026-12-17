@@ -15,6 +15,7 @@ from core.content_matcher import LocalContentMatcher
 from core.event_bus import EventBus, default_database_path
 from dashboard.web import serve
 from sensors.file_watcher import FileEventHandler
+from sensors.removable_monitor import RemovableDriveMonitor
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
@@ -76,6 +77,8 @@ def main() -> None:
     parser.add_argument("--ui-port", type=int, default=8765)
     parser.add_argument("--no-model", action="store_true")
     parser.add_argument("--no-browser", action="store_true")
+    parser.add_argument("--no-usb-monitor", action="store_true")
+    parser.add_argument("--usb-poll-seconds", type=float, default=2.0)
     parser.add_argument("--refresh-seconds", type=float, default=2.5)
     args = parser.parse_args()
     root = args.watch_directory.expanduser().resolve()
@@ -87,6 +90,8 @@ def main() -> None:
         parser.error("--ui-port must be between 1 and 65535")
     if args.refresh_seconds <= 0:
         parser.error("--refresh-seconds must be positive")
+    if args.usb_poll_seconds <= 0:
+        parser.error("--usb-poll-seconds must be positive")
 
     database_path = args.database.expanduser().resolve()
     database_path.parent.mkdir(parents=True, exist_ok=True)
@@ -96,16 +101,27 @@ def main() -> None:
     bus = EventBus(database_path)
     matcher = LocalContentMatcher(bus)
     observer = Observer()
+    file_handler = FileEventHandler(bus, getpass.getuser(), matcher)
+    removable_monitor = RemovableDriveMonitor(
+        observer,
+        bus,
+        getpass.getuser(),
+        matcher,
+        poll_seconds=args.usb_poll_seconds,
+    )
     proxy_process = None
     worker_process = None
     try:
         observer.schedule(
-            FileEventHandler(bus, getpass.getuser(), matcher),
+            file_handler,
             str(root),
             recursive=True,
         )
         observer.start()
-        indexed_files, indexed_fingerprints = matcher.index_directory(root)
+        indexed_files, indexed_fingerprints = file_handler.scan_protected_directory(root)
+        usb_monitor_enabled = (
+            removable_monitor.start() if not args.no_usb_monitor else False
+        )
 
         addon_path = PROJECT_ROOT / "sensors" / "network_watcher.py"
         proxy_process = subprocess.Popen(
@@ -152,6 +168,12 @@ def main() -> None:
         )
         print(f"Proxy: 127.0.0.1:{args.port}")
         print("System proxy settings were not changed.")
+        if usb_monitor_enabled:
+            print("USB removable-drive monitoring is active.")
+        elif args.no_usb_monitor:
+            print("USB removable-drive monitoring is disabled by option.")
+        else:
+            print("USB removable-drive monitoring is available on Windows only.")
         serve(
             bus,
             watch_directory=root,
@@ -161,10 +183,12 @@ def main() -> None:
             ui_port=args.ui_port,
             open_browser=not args.no_browser,
             refresh_seconds=args.refresh_seconds,
+            usb_monitor_enabled=usb_monitor_enabled,
         )
     except KeyboardInterrupt:
         print("\nStopping local monitor.")
     finally:
+        removable_monitor.stop()
         if observer.is_alive():
             observer.stop()
             observer.join()

@@ -59,6 +59,20 @@ class EventBus:
             );
             CREATE INDEX IF NOT EXISTS content_fingerprints_value
                 ON content_fingerprints(fingerprint);
+            CREATE TABLE IF NOT EXISTS file_digests (
+                file_path TEXT PRIMARY KEY,
+                digest TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS file_digests_value
+                ON file_digests(digest);
+            CREATE TABLE IF NOT EXISTS copy_relationships (
+                copy_path TEXT NOT NULL,
+                source_path TEXT NOT NULL,
+                detected_at TEXT NOT NULL,
+                PRIMARY KEY(copy_path, source_path)
+            );
+            CREATE INDEX IF NOT EXISTS copy_relationships_source
+                ON copy_relationships(source_path);
             CREATE TRIGGER IF NOT EXISTS events_no_update
             BEFORE UPDATE ON events BEGIN
                 SELECT RAISE(ABORT, 'events are append-only');
@@ -95,7 +109,11 @@ class EventBus:
             self._connection.commit()
 
     def replace_content_fingerprints(
-        self, file_path: str, fingerprints: set[str]
+        self,
+        file_path: str,
+        fingerprints: set[str],
+        *,
+        digest: str | None = None,
     ) -> None:
         with self._lock:
             try:
@@ -104,11 +122,20 @@ class EventBus:
                     "DELETE FROM content_fingerprints WHERE file_path = ?",
                     (file_path,),
                 )
+                self._connection.execute(
+                    "DELETE FROM file_digests WHERE file_path = ?",
+                    (file_path,),
+                )
                 if fingerprints:
                     self._connection.executemany(
                         "INSERT INTO content_fingerprints(file_path, fingerprint) "
                         "VALUES (?, ?)",
                         ((file_path, fingerprint) for fingerprint in fingerprints),
+                    )
+                if digest:
+                    self._connection.execute(
+                        "INSERT INTO file_digests(file_path, digest) VALUES (?, ?)",
+                        (file_path, digest),
                     )
                 self._connection.commit()
             except sqlite3.Error:
@@ -121,9 +148,150 @@ class EventBus:
     def content_index_paths(self) -> list[str]:
         with self._lock:
             rows = self._connection.execute(
-                "SELECT DISTINCT file_path FROM content_fingerprints"
+                "SELECT file_path FROM content_fingerprints "
+                "UNION SELECT file_path FROM file_digests"
             ).fetchall()
         return [row["file_path"] for row in rows]
+
+    def find_duplicate_file_paths(
+        self,
+        *,
+        digest: str | None,
+        fingerprints: set[str],
+        exclude_paths: set[str] | None = None,
+        minimum_matching_fingerprints: int = 8,
+    ) -> dict[str, int]:
+        if minimum_matching_fingerprints < 1:
+            raise ValueError("minimum_matching_fingerprints must be positive")
+        excluded = exclude_paths or set()
+        matches: dict[str, int] = {}
+        text_counts: dict[str, int] = {}
+        with self._lock:
+            if digest:
+                rows = self._connection.execute(
+                    "SELECT file_path FROM file_digests WHERE digest = ?",
+                    (digest,),
+                ).fetchall()
+                matches.update(
+                    (row["file_path"], 0)
+                    for row in rows
+                    if row["file_path"] not in excluded
+                )
+            values = list(fingerprints)
+            for offset in range(0, len(values), 500):
+                batch = values[offset : offset + 500]
+                placeholders = ",".join("?" for _ in batch)
+                rows = self._connection.execute(
+                    "SELECT file_path, COUNT(*) AS match_count "
+                    "FROM content_fingerprints "
+                    f"WHERE fingerprint IN ({placeholders}) "
+                    "GROUP BY file_path",
+                    batch,
+                ).fetchall()
+                for row in rows:
+                    file_path = row["file_path"]
+                    if file_path not in excluded and file_path not in matches:
+                        text_counts[file_path] = (
+                            text_counts.get(file_path, 0) + row["match_count"]
+                        )
+        matches.update(
+            (file_path, count)
+            for file_path, count in text_counts.items()
+            if count >= minimum_matching_fingerprints
+        )
+        return matches
+
+    def find_file_digest_matches(self, digests: set[str]) -> list[str]:
+        if not digests:
+            return []
+        matches: set[str] = set()
+        values = list(digests)
+        with self._lock:
+            for offset in range(0, len(values), 500):
+                batch = values[offset : offset + 500]
+                placeholders = ",".join("?" for _ in batch)
+                rows = self._connection.execute(
+                    "SELECT file_path FROM file_digests "
+                    f"WHERE digest IN ({placeholders})",
+                    batch,
+                ).fetchall()
+                matches.update(row["file_path"] for row in rows)
+        return sorted(matches)
+
+    def add_copy_relationships(
+        self, copy_path: str, source_paths: list[str]
+    ) -> list[str]:
+        added: list[str] = []
+        with self._lock:
+            timestamp = datetime.now(timezone.utc).isoformat()
+            for source_path in source_paths:
+                cursor = self._connection.execute(
+                    "INSERT OR IGNORE INTO copy_relationships"
+                    "(copy_path, source_path, detected_at) VALUES (?, ?, ?)",
+                    (copy_path, source_path, timestamp),
+                )
+                if cursor.rowcount:
+                    added.append(source_path)
+            self._connection.commit()
+        return added
+
+    def copy_sources(self, copy_path: str) -> list[str]:
+        with self._lock:
+            rows = self._connection.execute(
+                "SELECT source_path FROM copy_relationships "
+                "WHERE copy_path = ? ORDER BY source_path",
+                (copy_path,),
+            ).fetchall()
+        return [row["source_path"] for row in rows]
+
+    def move_copy_relationships(self, old_path: str, new_path: str) -> list[str]:
+        with self._lock:
+            rows = self._connection.execute(
+                "SELECT source_path FROM copy_relationships WHERE copy_path = ?",
+                (old_path,),
+            ).fetchall()
+            sources = [row["source_path"] for row in rows]
+            if sources:
+                timestamp = datetime.now(timezone.utc).isoformat()
+                self._connection.executemany(
+                    "INSERT OR IGNORE INTO copy_relationships"
+                    "(copy_path, source_path, detected_at) VALUES (?, ?, ?)",
+                    ((new_path, source, timestamp) for source in sources),
+                )
+                self._connection.execute(
+                    "DELETE FROM copy_relationships WHERE copy_path = ?",
+                    (old_path,),
+                )
+                self._connection.commit()
+        return sources
+
+    def rename_copy_source_references(self, old_path: str, new_path: str) -> None:
+        with self._lock:
+            rows = self._connection.execute(
+                "SELECT copy_path FROM copy_relationships WHERE source_path = ?",
+                (old_path,),
+            ).fetchall()
+            copy_paths = [row["copy_path"] for row in rows]
+            if copy_paths:
+                timestamp = datetime.now(timezone.utc).isoformat()
+                self._connection.executemany(
+                    "INSERT OR IGNORE INTO copy_relationships"
+                    "(copy_path, source_path, detected_at) VALUES (?, ?, ?)",
+                    ((copy_path, new_path, timestamp) for copy_path in copy_paths),
+                )
+                self._connection.execute(
+                    "DELETE FROM copy_relationships WHERE source_path = ?",
+                    (old_path,),
+                )
+                self._connection.commit()
+
+    def remove_copy_relationships(self, copy_path: str) -> None:
+        with self._lock:
+            self._connection.execute(
+                "DELETE FROM copy_relationships WHERE copy_path = ?",
+                (copy_path,),
+            )
+            self._connection.commit()
 
     def find_content_fingerprint_matches(
         self, fingerprints: set[str]

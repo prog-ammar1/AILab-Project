@@ -31,6 +31,7 @@ class TriageAgent:
             "baseline_deviation": context["baseline_deviation"],
             "file_actions": context["file_actions"],
             "content_match": context.get("content_match", False),
+            "exact_content_match": context.get("exact_content_match", False),
             "matched_file_count": context.get("matched_file_count", 0),
         }
         payload = {
@@ -47,8 +48,8 @@ class TriageAgent:
                         "Explain only the supplied values. Do not claim a tier has "
                         "properties not stated here, infer file contents, or invent facts. "
                         "A temporal match is not proof of upload. A content_match means "
-                        "an eight-word fingerprint matched locally; the request body "
-                        "was not stored."
+                        "either an exact SHA-256 match or a text fingerprint matched "
+                        "locally; the request body was not stored."
                     ),
                 },
                 {

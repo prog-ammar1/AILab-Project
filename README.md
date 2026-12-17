@@ -1,6 +1,6 @@
 # Local Insider Leak Detection
 
-A local, opt-in prototype that watches a chosen folder, fingerprints supported document text, and compares those fingerprints with text in outbound browser requests routed through mitmproxy. The comparison runs on this computer. The database stores file paths and matching fingerprint counts, **not document text or HTTP bodies**; Ollama receives only derived tiers and match metadata.
+A local, opt-in prototype that watches a chosen folder, fingerprints document content, and compares those fingerprints with text in outbound browser requests routed through mitmproxy. The comparison runs on this computer. The database stores file digests, fingerprint hashes, and paths, **not document text or HTTP bodies**; Ollama receives only derived tiers and match metadata.
 
 ## Requirements
 
@@ -16,7 +16,7 @@ From the project directory, close any older watcher, worker, or mitmproxy termin
 python -m core.application --watch-directory data
 ```
 
-This indexes supported files already in `data`, watches for changes, starts mitmdump on `127.0.0.1:8080`, starts the Ollama-backed processor, and opens the live dashboard at `http://127.0.0.1:8765`. The dashboard includes indexed-file, request, match, and alert summaries; searchable/filterable activity; risk distribution; and recent review episodes. It refreshes automatically and is served only on localhost. Press Ctrl+C in the terminal to stop all services. Use `--no-model` to test without Ollama or `--no-browser` to start the dashboard without opening a browser tab.
+This indexes files already in `data`, watches for changes, starts mitmdump on `127.0.0.1:8080`, starts the Ollama-backed processor, and opens the live dashboard at `http://127.0.0.1:8765`. On Windows it also detects and watches removable drives, scanning their files locally for copies of indexed files. The dashboard includes indexed-file, request, match, USB, and alert summaries; searchable/filterable activity; risk distribution; and recent review episodes. It refreshes automatically and is served only on localhost. Press Ctrl+C in the terminal to stop all services. Use `--no-model` to test without Ollama, `--no-browser` to start without opening a browser tab, or `--no-usb-monitor` to disable removable-drive monitoring.
 
 The monitor does not alter Windows proxy settings or install certificates. In a separate test browser profile, configure its HTTP/HTTPS proxy as `127.0.0.1:8080`. For HTTPS inspection, mitmproxy's CA must be trusted by the test browser/environment; while the proxy is running, open `http://mitm.it` in that browser to get the CA instructions. Chrome profiles share Windows certificate trust, so use a disposable Windows account or VM rather than trusting this CA in your everyday account. Never proxy ordinary browsing or real confidential data.
 
@@ -38,25 +38,25 @@ For a one-time terminal snapshot of the database, run `python -m dashboard.app`;
 
 ## Synthetic test
 
-The project includes `data\contracts\confidential_synthetic_proxy_test.txt`, which contains synthetic repeated text only. Start the monitor, launch the isolated proxied browser, then upload that file or paste a continuous excerpt of at least eight words from it into a web form. The file watcher indexes it on startup. A match should appear in the terminal feed and create an episode after the processor runs.
-
-To generate another synthetic test file after the watcher starts:
+To test content matching and copy alerts without using real documents, start the monitor and create a synthetic file in its watched folder:
 
 ```powershell
-Set-Content .\data\contracts\confidential_synthetic_demo.txt `
-  "SYNTHETIC TEST ONLY. No real personal or confidential information."
+$testFile = ".\data\contracts\confidential_synthetic_copy_test.txt"
+Set-Content -Encoding utf8 $testFile "SYNTHETIC ONLY. amber mountain carries the quiet signal across seven green fields for local copy detection testing."
 ```
 
-Small pasted text can still match by content even below the upload-size threshold. Multipart uploads and requests with bodies of at least 1 MiB are also recorded as upload candidates. The proxy checks outbound POST/PUT/PATCH bodies and URL query values; it does not inspect response bodies or non-HTTP traffic.
+After the file is indexed, copy it onto a removable USB drive, rename the USB copy, and delete it while the monitor is running. The activity feed should show the copy, rename, and deletion linked to the source file; the copy creates a review episode. Small pasted text can still match by content even below the upload-size threshold. Multipart uploads and requests with bodies of at least 1 MiB are also recorded as upload candidates. The proxy checks outbound POST/PUT/PATCH bodies and URL query values; it does not inspect response bodies or non-HTTP traffic.
 
 ## Content matching scope and privacy
 
-- Supported local file types: UTF-8 text (`.txt`, `.md`, `.csv`, `.log`, `.json`, `.xml`, `.html`, `.yaml`) and PDFs with extractable text. Scanned/image-only PDFs, encrypted PDFs, DOCX, and files over 20 MiB are not fingerprinted.
-- Matching normalizes text and compares hashes of overlapping eight-word phrases. It detects exact copied phrases, not paraphrases; matches can still be coincidental.
-- The file watcher reads supported files locally. The proxy inspects eligible request text in memory. Raw file text and request bodies are neither written to SQLite nor sent to Ollama.
-- SQLite stores fingerprint hashes, paths, event metadata, matched-file paths/counts, model output, and episodes. Fingerprint hashes and paths can still be sensitive; protect the database. There is no automatic purge.
+- The selected watch folder is scanned recursively. When a file is created, modified, renamed, or deleted there, the activity feed records the change. Copies within that folder are compared with previously indexed files and their source relationship follows a rename; deleting a tracked copy creates a separate audit event.
+- On Windows, removable volumes reported by Windows as removable are discovered every two seconds by default. Each detected volume is scanned on connection and watched while mounted. Files that match a protected file create a review episode; renames preserve the source relationship, and deletions are recorded with that relationship. A disconnect is recorded when the drive is unplugged, but the monitor cannot report individual files deleted while the drive is disconnected.
+- Exact copies are detected by SHA-256 regardless of filename or file type, for files up to 20 MiB. For outbound POST/PUT/PATCH requests with bodies up to 20 MiB, the proxy also compares the body digest and individual multipart file-part digests with indexed file digests; only byte-identical uploads can match this way. Text files, extractable PDFs, Word (`.docx`/`.docm`), Excel (`.xlsx`/`.xlsm`), PowerPoint (`.pptx`/`.pptm`), OpenDocument (`.odt`/`.ods`/`.odp`), and ZIP archives are also inspected locally for text. ZIPs can contain supported documents; common Office containers are recognized even if renamed. Archive inspection is limited to 1,000 entries, 20 MiB expanded content, and two nested archive levels. Extracted text can match when at least eight phrase fingerprints overlap; this catches some edited copies but may produce coincidental matches. Older binary Office files (`.doc`/`.xls`/`.ppt`), scanned/image-only documents, and encrypted archive contents are not text-extracted, though byte-identical copies can still match by SHA-256.
+- Larger than 20 MiB files are not checked for copies. External USB disks that Windows presents as fixed drives may not be discovered by removable-volume monitoring.
+- File bytes and supported document text are read locally for hashing and matching. The proxy inspects eligible request text in memory. Raw file text and request bodies are neither written to SQLite nor sent to Ollama.
+- SQLite stores fingerprint hashes, file digests, paths, copy relationships, event metadata, matched-file paths/counts, model output, and episodes. These hashes and paths can still be sensitive; protect the database. There is no automatic purge.
 - HTTPS interception exposes decrypted traffic to the local proxy process. Use only a disposable test browser/account and synthetic data. This system does not block traffic.
-- File open/read events and process/browser-tab attribution are not monitored.
+- File reads and process attribution are not monitored. This does not inspect prompts sent directly to local Ollama; that requires routing the AI client through a separate local inspection gateway.
 
 ## Configuration and checks
 
