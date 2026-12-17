@@ -1,6 +1,8 @@
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 import sqlite3
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
@@ -13,6 +15,7 @@ from core.event_schema import EventKind, NormalizedEvent
 from core.orchestrator import Orchestrator
 from decision.escalation_rules import escalation_action
 from eval.run_eval import run_evaluation
+from sensors.file_watcher import FileEventHandler
 from sensors.network_watcher import is_upload_candidate
 
 
@@ -70,6 +73,26 @@ def test_event_and_episode_audit_rows_reject_mutation():
     bus.append_event(record)
     with pytest.raises(sqlite3.IntegrityError, match="append-only"):
         bus._connection.execute("DELETE FROM events")
+    bus.close()
+
+
+def test_file_watcher_can_write_from_watchdog_dispatch_thread(tmp_path):
+    bus = EventBus(":memory:")
+    handler = FileEventHandler(bus, "test-user")
+    moved_event = SimpleNamespace(
+        is_directory=False,
+        src_path=str(tmp_path / "before.txt"),
+        dest_path=str(tmp_path / "after.txt"),
+    )
+
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        executor.submit(handler.on_moved, moved_event).result()
+
+    records = bus.all_events()
+    assert len(records) == 1
+    assert records[0].action == "moved"
+    assert records[0].old_path == moved_event.src_path
+    assert records[0].path == moved_event.dest_path
     bus.close()
 
 

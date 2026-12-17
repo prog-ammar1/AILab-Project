@@ -1,5 +1,6 @@
 import json
 import sqlite3
+import threading
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
@@ -12,7 +13,10 @@ class EventBus:
         self.database_path = str(database_path)
         if self.database_path != ":memory:":
             Path(self.database_path).parent.mkdir(parents=True, exist_ok=True)
-        self._connection = sqlite3.connect(self.database_path)
+        self._connection = sqlite3.connect(
+            self.database_path, check_same_thread=False
+        )
+        self._lock = threading.RLock()
         self._connection.row_factory = sqlite3.Row
         self._connection.execute("PRAGMA busy_timeout = 5000")
         self._connection.execute("PRAGMA foreign_keys = ON")
@@ -69,18 +73,19 @@ class EventBus:
         self._connection.commit()
 
     def append_event(self, event: NormalizedEvent) -> None:
-        self._connection.execute(
-            "INSERT INTO events(event_id, timestamp, kind, user, payload) "
-            "VALUES (?, ?, ?, ?, ?)",
-            (
-                event.event_id,
-                event.timestamp.isoformat(),
-                event.kind.value,
-                event.user,
-                event.model_dump_json(),
-            ),
-        )
-        self._connection.commit()
+        with self._lock:
+            self._connection.execute(
+                "INSERT INTO events(event_id, timestamp, kind, user, payload) "
+                "VALUES (?, ?, ?, ?, ?)",
+                (
+                    event.event_id,
+                    event.timestamp.isoformat(),
+                    event.kind.value,
+                    event.user,
+                    event.model_dump_json(),
+                ),
+            )
+            self._connection.commit()
 
     def events_since(
         self,
@@ -102,19 +107,21 @@ class EventBus:
             + " AND ".join(clauses)
             + " ORDER BY timestamp ASC"
         )
-        rows = self._connection.execute(query, values).fetchall()
+        with self._lock:
+            rows = self._connection.execute(query, values).fetchall()
         return [NormalizedEvent.model_validate_json(row["payload"]) for row in rows]
 
     def all_events(self, *, user: str | None = None) -> list[NormalizedEvent]:
-        if user is None:
-            rows = self._connection.execute(
-                "SELECT payload FROM events ORDER BY timestamp ASC"
-            ).fetchall()
-        else:
-            rows = self._connection.execute(
-                "SELECT payload FROM events WHERE user = ? ORDER BY timestamp ASC",
-                (user,),
-            ).fetchall()
+        with self._lock:
+            if user is None:
+                rows = self._connection.execute(
+                    "SELECT payload FROM events ORDER BY timestamp ASC"
+                ).fetchall()
+            else:
+                rows = self._connection.execute(
+                    "SELECT payload FROM events WHERE user = ? ORDER BY timestamp ASC",
+                    (user,),
+                ).fetchall()
         return [NormalizedEvent.model_validate_json(row["payload"]) for row in rows]
 
     def pending_network_events(
@@ -125,50 +132,55 @@ class EventBus:
         ready_before = (
             datetime.now(timezone.utc) - timedelta(seconds=grace_seconds)
         ).isoformat()
-        rows = self._connection.execute(
-            "SELECT events.payload FROM events "
-            "LEFT JOIN processed_events USING(event_id) "
-            "WHERE events.kind = 'network' AND processed_events.event_id IS NULL "
-            "AND events.timestamp <= ? "
-            "ORDER BY events.timestamp ASC LIMIT ?",
-            (ready_before, limit),
-        ).fetchall()
+        with self._lock:
+            rows = self._connection.execute(
+                "SELECT events.payload FROM events "
+                "LEFT JOIN processed_events USING(event_id) "
+                "WHERE events.kind = 'network' AND processed_events.event_id IS NULL "
+                "AND events.timestamp <= ? "
+                "ORDER BY events.timestamp ASC LIMIT ?",
+                (ready_before, limit),
+            ).fetchall()
         return [NormalizedEvent.model_validate_json(row["payload"]) for row in rows]
 
     def mark_event_processed(self, event_id: str, outcome: str) -> None:
-        self._connection.execute(
-            "INSERT INTO processed_events(event_id, processed_at, outcome) "
-            "VALUES (?, ?, ?)",
-            (event_id, datetime.now(timezone.utc).isoformat(), outcome),
-        )
-        self._connection.commit()
+        with self._lock:
+            self._connection.execute(
+                "INSERT INTO processed_events(event_id, processed_at, outcome) "
+                "VALUES (?, ?, ?)",
+                (event_id, datetime.now(timezone.utc).isoformat(), outcome),
+            )
+            self._connection.commit()
 
     def append_episode(self, episode: dict[str, Any]) -> None:
-        self._connection.execute(
-            "INSERT INTO episodes"
-            "(episode_id, timestamp, user, dest_host, risk_tier, action, payload) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?)",
-            (
-                episode["episode_id"],
-                episode["timestamp"],
-                episode["user"],
-                episode["dest_host"],
-                episode["risk_tier"],
-                episode["action"],
-                json.dumps(episode, sort_keys=True),
-            ),
-        )
-        self._connection.commit()
+        with self._lock:
+            self._connection.execute(
+                "INSERT INTO episodes"
+                "(episode_id, timestamp, user, dest_host, risk_tier, action, payload) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (
+                    episode["episode_id"],
+                    episode["timestamp"],
+                    episode["user"],
+                    episode["dest_host"],
+                    episode["risk_tier"],
+                    episode["action"],
+                    json.dumps(episode, sort_keys=True),
+                ),
+            )
+            self._connection.commit()
 
     def list_episodes(self, *, limit: int = 500) -> list[dict[str, Any]]:
-        rows = self._connection.execute(
-            "SELECT payload FROM episodes ORDER BY timestamp DESC LIMIT ?",
-            (limit,),
-        ).fetchall()
+        with self._lock:
+            rows = self._connection.execute(
+                "SELECT payload FROM episodes ORDER BY timestamp DESC LIMIT ?",
+                (limit,),
+            ).fetchall()
         return [json.loads(row["payload"]) for row in rows]
 
     def close(self) -> None:
-        self._connection.close()
+        with self._lock:
+            self._connection.close()
 
 
 def default_database_path() -> Path:
