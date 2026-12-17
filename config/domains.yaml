@@ -1,0 +1,14 @@
+tiers:
+  sanctioned_saas:
+    - "company.example"
+  personal_cloud:
+    - "drive.google.com"
+    - "dropbox.com"
+    - "onedrive.live.com"
+  ai_tools:
+    - "chatgpt.com"
+    - "openai.com"
+    - "claude.ai"
+    - "gemini.google.com"
+  pastebins:
+    - "pastebin.com"

@@ -1,0 +1,34 @@
+[
+  {
+    "name": "confidential-to-ai",
+    "label": "malicious",
+    "sensitivity_tier": "high",
+    "destination_tier": "ai_tools",
+    "baseline_deviation": 0.7,
+    "expected_action": "flag_for_review"
+  },
+  {
+    "name": "routine-sanctioned-sync",
+    "label": "benign",
+    "sensitivity_tier": "low",
+    "destination_tier": "sanctioned_saas",
+    "baseline_deviation": 0.0,
+    "expected_action": "log_only"
+  },
+  {
+    "name": "medium-file-unknown-host",
+    "label": "malicious",
+    "sensitivity_tier": "medium",
+    "destination_tier": "unknown",
+    "baseline_deviation": 0.7,
+    "expected_action": "notify_analyst"
+  },
+  {
+    "name": "low-file-personal-cloud",
+    "label": "benign",
+    "sensitivity_tier": "low",
+    "destination_tier": "personal_cloud",
+    "baseline_deviation": 0.0,
+    "expected_action": "log_only"
+  }
+]

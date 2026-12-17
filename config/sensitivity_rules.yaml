@@ -1,0 +1,19 @@
+default_tier: low
+path_contains:
+  high:
+    - "\\contracts\\"
+    - "/contracts/"
+    - "\\legal\\"
+    - "/legal/"
+  medium:
+    - "\\finance\\"
+    - "/finance/"
+    - "\\hr\\"
+    - "/hr/"
+filename_regex:
+  high:
+    - "(?i)confidential"
+    - "(?i)_nda(?:\\.|_|$)"
+    - "(?i)secret"
+  medium:
+    - "(?i)internal"
