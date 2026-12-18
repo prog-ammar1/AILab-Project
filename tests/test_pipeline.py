@@ -100,11 +100,17 @@ def test_content_index_matches_pasted_json_without_persisting_plaintext(tmp_path
             _ = strict
             return self.raw_content
 
-    NetworkWatcher(bus, matcher).request(SimpleNamespace(request=Request()))
+    NetworkWatcher(bus, matcher).request(
+        SimpleNamespace(
+            request=Request(),
+            client_conn=SimpleNamespace(peername=("192.0.2.9", 54321)),
+        )
+    )
 
     recorded = bus.all_events()
     assert len(recorded) == 1
     assert recorded[0].action == "content_match"
+    assert recorded[0].endpoint_ip == "192.0.2.9"
     assert recorded[0].content_matches == [
         ContentMatch(file_path=str(source.resolve()), matching_shingles=8)
     ]

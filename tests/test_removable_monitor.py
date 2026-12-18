@@ -1,3 +1,4 @@
+from pathlib import Path
 from unittest.mock import Mock
 
 from watchdog.events import FileCreatedEvent, FileDeletedEvent, FileMovedEvent
@@ -7,6 +8,7 @@ from core.event_bus import EventBus
 from sensors.removable_monitor import (
     DRIVE_REMOVABLE,
     RemovableDriveMonitor,
+    _linux_removable_mounts,
     _logical_drive_roots,
     _removable_roots,
 )
@@ -21,6 +23,38 @@ def test_removable_drive_detection_selects_only_removable_volumes():
         lambda root: DRIVE_REMOVABLE if root == "E:\\" else 3,
     )
     assert [str(drive) for drive in drives] == ["E:\\"]
+
+
+def test_linux_discovery_finds_mounted_usb_device_including_fixed_usb_disks(tmp_path):
+    sysfs = tmp_path / "sys" / "devices" / "usb1" / "block"
+    (sysfs / "sdb1").mkdir(parents=True)
+
+    mountinfo = tmp_path / "mountinfo"
+    mountinfo.write_text(
+        "36 25 8:17 / /media/test/USB\\040Drive rw,nosuid - vfat /dev/sdb1 rw\n"
+        "37 25 259:1 / / rw,relatime - ext4 /dev/nvme0n1p1 rw\n",
+        encoding="utf-8",
+    )
+
+    assert _linux_removable_mounts(mountinfo, sysfs) == [
+        Path("/media/test/USB Drive").resolve()
+    ]
+
+
+def test_linux_discovery_accepts_sysfs_removable_flag(tmp_path):
+    sysfs = tmp_path / "sys" / "class" / "block"
+    disk = sysfs / "sdc"
+    disk.mkdir(parents=True)
+    (disk / "removable").write_text("1\n", encoding="ascii")
+    mountinfo = tmp_path / "mountinfo"
+    mountinfo.write_text(
+        "38 25 8:32 / /media/test/card rw,nosuid - vfat /dev/sdc rw\n",
+        encoding="utf-8",
+    )
+
+    assert _linux_removable_mounts(mountinfo, sysfs) == [
+        Path("/media/test/card").resolve()
+    ]
 
 
 def test_usb_copy_rename_and_delete_keep_auditable_source_relationship(tmp_path):

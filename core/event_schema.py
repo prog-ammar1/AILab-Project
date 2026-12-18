@@ -15,6 +15,7 @@ class ContentMatch(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     file_path: str
+    endpoint_ip: str | None = None
     matching_shingles: int = Field(ge=0)
     match_method: Literal["text_fingerprint", "sha256"] = "text_fingerprint"
 
@@ -29,6 +30,7 @@ class NormalizedEvent(BaseModel):
     user: str
     path: str | None = None
     old_path: str | None = None
+    endpoint_ip: str | None = None
     size: int | None = Field(default=None, ge=0)
     dest_host: str | None = None
     content_type: str | None = None

@@ -5,6 +5,7 @@ from threading import Thread
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
+from core.content_matcher import fingerprint_texts
 from core.event_bus import EventBus
 from core.event_schema import ContentMatch, EventKind, NormalizedEvent
 from dashboard.web import create_server
@@ -108,6 +109,89 @@ def test_local_dashboard_serves_sanitized_activity_and_episode_data(tmp_path):
         assert payload["episodes"][0]["matched_files"] == [watched_file.name]
         assert str(watched_file.resolve()) not in json.dumps(payload)
         assert excerpt not in json.dumps(payload)
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=3)
+        bus.close()
+
+
+def test_dashboard_maps_endpoint_ip_and_lists_remote_file_sizes(tmp_path):
+    bus = EventBus(":memory:")
+    endpoint_ip = "192.0.2.45"
+    bus.touch_endpoint(endpoint_ip)
+    bus.replace_agent_inventory(
+        endpoint_ip,
+        "/home/test/protected",
+        [
+            {
+                "file_path": "/home/test/protected/synthetic.txt",
+                "size": 1536,
+                "digest": "a" * 64,
+                "fingerprints": list(
+                    fingerprint_texts(
+                        ["amber mountain carries the quiet signal across seven green fields"]
+                    )
+                ),
+            }
+        ],
+    )
+    bus.append_event(
+        NormalizedEvent(
+            kind=EventKind.FILE,
+            action="copy_detected",
+            user="test-user",
+            endpoint_ip=endpoint_ip,
+            path="/media/usb/renamed.txt",
+            duplicate_paths=["/home/test/protected/synthetic.txt"],
+            duplicate_method="sha256",
+        )
+    )
+    server = create_server(
+        bus,
+        watch_directory=tmp_path.resolve(),
+        proxy_port=8080,
+        model="qwen2.5:1.5b",
+        model_enabled=False,
+        ui_port=0,
+    )
+    thread = Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    address = f"http://127.0.0.1:{server.server_address[1]}"
+    try:
+        untrusted_mapping = Request(
+            address + "/api/endpoints",
+            data=json.dumps({"ip": endpoint_ip, "name": "untrusted"}).encode(),
+            headers={
+                "Content-Type": "application/json",
+                "Host": f"attacker.example:{server.server_address[1]}",
+            },
+            method="POST",
+        )
+        try:
+            urlopen(untrusted_mapping)
+        except HTTPError as error:
+            assert error.code == 403
+        else:
+            raise AssertionError("dashboard accepted endpoint changes from a foreign Host")
+
+        mapping = Request(
+            address + "/api/endpoints",
+            data=json.dumps({"ip": endpoint_ip, "name": "Design laptop"}).encode(),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urlopen(mapping) as response:
+            assert response.status == 200
+        with urlopen(address + "/api/dashboard") as response:
+            payload = json.loads(response.read())
+
+        assert payload["endpoints"][0]["display_name"] == "Design laptop"
+        assert payload["events"][0]["endpoint_name"] == "Design laptop"
+        assert payload["events"][0]["endpoint_ip"] == endpoint_ip
+        assert payload["indexed_files"][0]["file_name"] == "synthetic.txt"
+        assert payload["indexed_files"][0]["size"] == 1536
+        assert payload["indexed_files"][0]["root_path"] == "/home/test/protected"
     finally:
         server.shutdown()
         server.server_close()

@@ -98,17 +98,31 @@ class NetworkWatcher:
             return
         if self.bus is None:
             self.bus = EventBus(default_database_path())
-        self.bus.append_event(
-            NormalizedEvent(
-                kind=EventKind.NETWORK,
-                action="content_match" if matches else "upload_candidate",
-                user=getpass.getuser(),
-                dest_host=request.pretty_host,
-                content_type=content_type or None,
-                size=size,
-                content_matches=matches,
-            )
+        peername = getattr(
+            getattr(flow, "client_conn", None),
+            "peername",
+            None,
         )
+        endpoint_ip = (
+            peername[0]
+            if isinstance(peername, tuple)
+            and peername
+            and isinstance(peername[0], str)
+            else None
+        )
+        network_event = NormalizedEvent(
+            kind=EventKind.NETWORK,
+            action="content_match" if matches else "upload_candidate",
+            user=getpass.getuser(),
+            endpoint_ip=endpoint_ip,
+            dest_host=request.pretty_host,
+            content_type=content_type or None,
+            size=size,
+            content_matches=matches,
+        )
+        if endpoint_ip:
+            self.bus.touch_endpoint(endpoint_ip)
+        self.bus.append_event(network_event)
 
     def done(self) -> None:
         if self.bus is not None:

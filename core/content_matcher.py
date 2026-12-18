@@ -487,19 +487,39 @@ class LocalContentMatcher:
         self, texts: list[str], *, digests: set[str] | None = None
     ) -> list[ContentMatch]:
         fingerprints = fingerprint_texts(texts)
-        matches = {
-            file_path: ContentMatch(
+        matches: dict[tuple[str | None, str], ContentMatch] = {
+            (None, file_path): ContentMatch(
                 file_path=file_path,
                 matching_shingles=0,
                 match_method="sha256",
             )
             for file_path in self.bus.find_file_digest_matches(digests or set())
         }
+        for endpoint_ip, file_path in self.bus.find_agent_digest_matches(
+            digests or set()
+        ):
+            matches[(endpoint_ip, file_path)] = ContentMatch(
+                file_path=file_path,
+                matching_shingles=0,
+                match_method="sha256",
+                endpoint_ip=endpoint_ip,
+            )
         text_matches = self.bus.find_content_fingerprint_matches(fingerprints)
         for file_path, count in text_matches.items():
-            if count > 0 and file_path not in matches:
-                matches[file_path] = ContentMatch(
+            key = (None, file_path)
+            if count > 0 and key not in matches:
+                matches[key] = ContentMatch(
                     file_path=file_path,
                     matching_shingles=count,
                 )
-        return [matches[file_path] for file_path in sorted(matches)]
+        for (endpoint_ip, file_path), count in (
+            self.bus.find_agent_content_fingerprint_matches(fingerprints).items()
+        ):
+            key = (endpoint_ip, file_path)
+            if count > 0 and key not in matches:
+                matches[key] = ContentMatch(
+                    file_path=file_path,
+                    matching_shingles=count,
+                    endpoint_ip=endpoint_ip,
+                )
+        return [matches[key] for key in sorted(matches, key=lambda item: (item[0] or "", item[1]))]

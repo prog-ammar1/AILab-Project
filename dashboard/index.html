@@ -187,6 +187,17 @@
     .config-item { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 9px 0; border-top: 1px solid #f0f2f6; }
     .config-key { color: #98a1b1; font-size: 10px; }
     .config-value { max-width: 68%; color: #526078; font-size: 10px; font-weight: 670; text-align: right; overflow-wrap: anywhere; }
+    .inventory-panel, .endpoints-panel { margin-top: 18px; }
+    .file-path { max-width: 360px; color: #929caf; font-size: 9px; overflow-wrap: anywhere; }
+    .endpoint-list { display: grid; }
+    .endpoint-row { display: grid; grid-template-columns: minmax(150px, 1fr) minmax(180px, 1.2fr) auto; align-items: center; gap: 14px; padding: 14px 21px; border-top: 1px solid #f0f2f6; }
+    .endpoint-row:first-child { border-top: 0; }
+    .endpoint-address { color: #303b52; font-size: 11px; font-weight: 700; overflow-wrap: anywhere; }
+    .endpoint-seen { margin-top: 4px; color: #9aa3b3; font-size: 9px; }
+    .endpoint-form { display: flex; gap: 7px; }
+    .endpoint-form input { width: 100%; min-width: 0; padding: 8px 9px; border: 1px solid var(--line); border-radius: 7px; color: var(--ink); font-size: 10px; }
+    .endpoint-form button { padding: 8px 11px; border: 0; border-radius: 7px; color: white; background: var(--teal-dark); font-size: 10px; font-weight: 700; }
+    .endpoint-form button:hover { background: #066f5e; }
     .config-status { color: #07816e; }
     .footnote { margin: 19px 0 0; color: #a0a9b8; font-size: 9px; text-align: center; }
     .toast { position: fixed; right: 24px; bottom: 22px; z-index: 3; max-width: min(390px, calc(100vw - 32px)); padding: 12px 15px; border-radius: 9px; color: white; background: #25324b; box-shadow: var(--shadow); font-size: 11px; }
@@ -211,6 +222,7 @@
       .content-grid { grid-template-columns: 1fr; }
       .content-side { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
       .panel + .panel { margin-top: 0; }
+      .inventory-panel, .endpoints-panel { margin-top: 14px; }
     }
     @media (max-width: 560px) {
       .main { padding: 19px 13px 28px; }
@@ -233,6 +245,8 @@
       th:first-child, td:first-child { padding-left: 15px; }
       th:last-child, td:last-child { padding-right: 15px; }
       .content-side { grid-template-columns: 1fr; }
+      .endpoint-row { grid-template-columns: 1fr; gap: 9px; padding: 13px 15px; }
+      .endpoint-form { max-width: 480px; }
     }
     @media (prefers-reduced-motion: reduce) {
       *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; }
@@ -263,14 +277,20 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3 20 7v5c0 4.1-3.1 7.5-8 9-4.9-1.5-8-4.9-8-9V7l8-4Z"/><path d="M12 8v5m0 3h.01"/></svg>Review episodes
           <span id="nav-alert-count" class="nav-count"></span>
         </button>
+        <button class="nav-link" data-scroll="files-indexed" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M5 3h9l5 5v13H5z"/><path d="M14 3v6h5M8 14h8m-8 3h8"/></svg>Indexed files
+        </button>
+        <button class="nav-link" data-scroll="endpoints" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="6" rx="2"/><rect x="3" y="14" width="18" height="6" rx="2"/><path d="M7 7h.01M7 17h.01M11 7h6m-6 10h6"/></svg>Endpoints
+        </button>
       </nav>
       <div class="sidebar-spacer"></div>
       <div class="privacy-card">
         <div class="privacy-title">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 4v3"/></svg>
-          LOCAL PROCESSING
+          ENDPOINT-FIRST PRIVACY
         </div>
-        <p>File fingerprints and request checks stay on this computer. Raw content is not retained.</p>
+        <p>File contents stay local. The endpoint agent can report file fingerprints and alerts to the hub.</p>
       </div>
       <div class="sidebar-foot">LOCALSHIELD · PERSONAL TEST INSTANCE</div>
     </aside>
@@ -279,7 +299,7 @@
       <header class="topbar">
         <div class="crumb">SECURITY CENTER <span aria-hidden="true">/</span> OVERVIEW</div>
         <div class="top-actions">
-          <div class="local-pill"><span aria-hidden="true">⌂</span> Private · localhost only</div>
+          <div class="local-pill"><span aria-hidden="true">⌂</span> Dashboard · localhost only</div>
           <div id="connection-pill" class="live-pill"><span class="live-dot"></span><span id="connection-label">Connecting</span></div>
           <button id="refresh-button" class="top-button" type="button" aria-label="Refresh dashboard">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M20 7v5h-5M4 17v-5h5"/><path d="M5.5 9A7 7 0 0 1 18 6l2 2M4 16l2 2a7 7 0 0 0 12.5-3"/></svg><span>Refresh</span>
@@ -294,7 +314,7 @@
         <div>
           <div class="eyebrow">LOCAL INSIDER-RISK MONITOR</div>
           <h1>Security overview</h1>
-          <p class="hero-copy">A clear view of watched files, outbound requests, and review-worthy activity.</p>
+          <p class="hero-copy">A clear view of indexed endpoint files, outbound requests, and review-worthy activity.</p>
         </div>
         <div id="updated-at" class="updated">Waiting for the local monitor…</div>
       </section>
@@ -335,7 +355,7 @@
           </div>
           <div class="table-wrap">
             <table>
-              <thead><tr><th>Activity</th><th>Type</th><th>Signal</th><th>Time</th></tr></thead>
+              <thead><tr><th>Activity</th><th>Endpoint</th><th>Type</th><th>Signal</th><th>Time</th></tr></thead>
               <tbody id="activity-rows"></tbody>
             </table>
             <div id="activity-empty" class="empty" hidden><strong>No activity to show</strong>File and proxy events will appear here as they are recorded.</div>
@@ -366,17 +386,43 @@
             <div class="config-item"><span class="config-key">Proxy listener</span><span id="config-proxy" class="config-value">—</span></div>
             <div class="config-item"><span class="config-key">Triage</span><span id="config-model" class="config-value">—</span></div>
             <div class="config-item"><span class="config-key">USB monitoring</span><span id="config-usb" class="config-value">—</span></div>
-            <div class="config-item"><span class="config-key">Data handling</span><span class="config-value config-status">Local only</span></div>
+            <div class="config-item"><span class="config-key">Data handling</span><span class="config-value config-status">No raw content retained</span></div>
           </section>
         </div>
       </div>
-      <p class="footnote">This monitor observes only traffic routed through its local proxy. It does not block requests or inspect response content.</p>
+
+      <section class="panel inventory-panel" id="files-indexed">
+        <div class="panel-head">
+          <div><h2 class="panel-title">Indexed files</h2><p class="panel-subtitle">Watched folders, endpoint, and file size</p></div>
+          <label class="search">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 5 5"/></svg>
+            <input id="file-search" type="search" placeholder="Search files" aria-label="Search indexed files">
+          </label>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Endpoint</th><th>Folder</th><th>File</th><th>Size</th></tr></thead>
+            <tbody id="file-rows"></tbody>
+          </table>
+          <div id="file-empty" class="empty" hidden><strong>No indexed files</strong>Files in configured watch folders will appear here.</div>
+        </div>
+        <div id="file-foot" class="table-foot">Indexed file inventory</div>
+      </section>
+
+      <section class="panel endpoints-panel" id="endpoints">
+        <div class="panel-head">
+          <div><h2 class="panel-title">Endpoints</h2><p class="panel-subtitle">Assign a display name to a reporting IP address</p></div>
+        </div>
+        <div id="endpoint-list" class="endpoint-list"></div>
+        <div id="endpoint-empty" class="empty" hidden><strong>No endpoints reported yet</strong>Agents and proxy clients appear here after sending activity.</div>
+      </section>
+      <p class="footnote">File contents remain on endpoints. The hub receives fingerprint metadata, inventory details, and events. Traffic inspection applies only to requests routed through the proxy.</p>
     </main>
   </div>
   <div id="toast" class="toast" role="status" hidden></div>
 
   <script>
-    const state = { data: null, filter: "all", query: "", paused: false, showAllEpisodes: false, timer: null };
+    const state = { data: null, filter: "all", query: "", fileQuery: "", paused: false, showAllEpisodes: false, timer: null };
     const $ = (id) => document.getElementById(id);
     const escapeHtml = (value) => String(value ?? "").replace(/[&<>"']/g, (char) => ({
       "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
@@ -416,7 +462,7 @@
       const filtered = events.filter((event) => {
         const byKind = state.filter === "all" ||
           (state.filter === "match" ? event.matched_files.length > 0 : event.kind === state.filter);
-        const text = `${event.target} ${event.action} ${event.device_label || ""} ${event.matched_files.join(" ")}`.toLowerCase();
+        const text = `${event.target} ${event.action} ${event.device_label || ""} ${event.endpoint_ip || ""} ${event.endpoint_name || ""} ${event.matched_files.join(" ")}`.toLowerCase();
         return byKind && (!query || text.includes(query));
       });
       $("activity-rows").innerHTML = filtered.map((event) => {
@@ -429,8 +475,12 @@
           : event.device_label ? escapeHtml(event.device_label)
           : event.size ? `${number(event.size)} bytes` : "Local event metadata";
         const signal = actionText(event.action);
+        const endpoint = event.endpoint_name
+          ? `${event.endpoint_name} · ${event.endpoint_ip}`
+          : event.endpoint_ip || "—";
         return `<tr>
           <td><div class="event-main"><span class="event-icon ${kind}">${iconFor(kind)}</span><div><div class="event-name">${escapeHtml(event.target)}</div><div class="event-meta">${meta}</div></div></div></td>
+          <td title="${escapeHtml(event.endpoint_ip || "")}">${escapeHtml(endpoint)}</td>
           <td><span class="kind-badge ${event.storage_type === "removable" ? "removable" : kind}">${kindLabel}</span></td>
           <td><span class="action-badge ${actionClass(event.action)}">${escapeHtml(signal)}</span></td>
           <td>${localTime(event.timestamp)}</td>
@@ -449,10 +499,14 @@
           ? `Matched ${episode.matched_files.map(escapeHtml).join(", ")}`
           : episode.correlation_type === "temporal" ? "Time-window correlation" : "Monitor rule";
         const triageSource = episode.triage_source === "ollama" ? "Qwen · local" : "Rule fallback";
+        const endpoint = episode.endpoint_name
+          ? `${episode.endpoint_name} · ${episode.endpoint_ip}`
+          : episode.endpoint_ip || "Local monitor";
         return `<article class="episode">
           <div class="episode-top"><span class="episode-host" title="${escapeHtml(episode.host)}">${escapeHtml(episode.host)}</span><span class="risk-badge ${tier}">${escapeHtml(tier)} risk</span></div>
           <div class="episode-action">${escapeHtml(actionText(episode.action))}</div>
           <div class="episode-copy">${escapeHtml(episode.justification)}</div>
+          <div class="episode-copy">Endpoint: ${escapeHtml(endpoint)}</div>
           <div class="episode-meta"><span>${escapeHtml(evidence)}</span><span>${triageSource}</span><time>${localTime(episode.timestamp)}</time></div>
         </article>`;
       }).join("");
@@ -470,6 +524,81 @@
         const width = count ? Math.max(5, Math.round(count / maximum * 100)) : 0;
         return `<div class="risk-row"><span class="risk-label">${level[0].toUpperCase()}${level.slice(1)}</span><div class="risk-track"><div class="risk-fill ${level}" style="width:${width}%"></div></div><span class="risk-number">${number(count)}</span></div>`;
       }).join("");
+    }
+
+    function formatBytes(value) {
+      const bytes = Number(value || 0);
+      if (bytes < 1024) return `${number(bytes)} B`;
+      const units = ["KB", "MB", "GB", "TB"];
+      let size = bytes / 1024;
+      let unit = 0;
+      while (size >= 1024 && unit < units.length - 1) {
+        size /= 1024;
+        unit += 1;
+      }
+      return `${new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 }).format(size)} ${units[unit]}`;
+    }
+
+    function renderFiles() {
+      const files = state.data?.indexed_files || [];
+      const query = state.fileQuery.trim().toLowerCase();
+      const filtered = files.filter((file) =>
+        `${file.endpoint_name} ${file.endpoint_ip || ""} ${file.root_path} ${file.file_path}`.toLowerCase().includes(query)
+      );
+      $("file-rows").innerHTML = filtered.map((file) => `<tr>
+        <td>${escapeHtml(file.endpoint_name || file.endpoint_ip || "This server")}</td>
+        <td class="file-path" title="${escapeHtml(file.root_path)}">${escapeHtml(file.root_path)}</td>
+        <td title="${escapeHtml(file.file_path)}">${escapeHtml(file.file_name)}</td>
+        <td>${formatBytes(file.size)}</td>
+      </tr>`).join("");
+      $("file-empty").hidden = filtered.length !== 0;
+      const total = Number(state.data?.indexed_file_total || 0);
+      $("file-foot").textContent = total > files.length
+        ? `Showing ${number(files.length)} of ${number(total)} indexed files (table limit reached)`
+        : `Showing ${number(filtered.length)} of ${number(total)} indexed files`;
+    }
+
+    function showToast(message) {
+      $("toast").textContent = message;
+      $("toast").hidden = false;
+      window.setTimeout(() => { $("toast").hidden = true; }, 5000);
+    }
+
+    function renderEndpoints() {
+      const endpoints = state.data?.endpoints || [];
+      $("endpoint-list").innerHTML = endpoints.map((endpoint) => `
+        <div class="endpoint-row">
+          <div>
+            <div class="endpoint-address">${escapeHtml(endpoint.display_name || endpoint.endpoint_ip)}</div>
+            <div class="endpoint-seen">${escapeHtml(endpoint.endpoint_ip)} · Last seen ${localTime(endpoint.last_seen)}</div>
+          </div>
+          <form class="endpoint-form" data-ip="${escapeHtml(endpoint.endpoint_ip)}">
+            <input name="name" maxlength="80" value="${escapeHtml(endpoint.display_name)}" placeholder="Friendly endpoint name" aria-label="Name for ${escapeHtml(endpoint.endpoint_ip)}">
+            <button type="submit">Save</button>
+          </form>
+        </div>`).join("");
+      $("endpoint-empty").hidden = endpoints.length !== 0;
+      document.querySelectorAll(".endpoint-form").forEach((form) => {
+        form.addEventListener("submit", async (event) => {
+          event.preventDefault();
+          const name = new FormData(form).get("name");
+          try {
+            const response = await fetch("/api/endpoints", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ ip: form.dataset.ip, name }),
+            });
+            if (!response.ok) {
+              const result = await response.json();
+              throw new Error(result.error || `Save failed (${response.status})`);
+            }
+            showToast("Endpoint name saved.");
+            await refresh();
+          } catch (error) {
+            showToast(error.message || "Could not save endpoint name.");
+          }
+        });
+      });
     }
 
     function render() {
@@ -494,6 +623,8 @@
       renderActivity();
       renderEpisodes();
       renderRisk();
+      renderFiles();
+      renderEndpoints();
       startUpdates();
     }
 
@@ -508,9 +639,7 @@
         $("connection-pill").classList.remove("live-pill");
         $("connection-pill").classList.add("connection-error");
         $("updated-at").textContent = "Could not reach the local monitor";
-        $("toast").textContent = error.message || "Could not refresh dashboard data.";
-        $("toast").hidden = false;
-        window.setTimeout(() => { $("toast").hidden = true; }, 5000);
+        showToast(error.message || "Could not refresh dashboard data.");
       }
     }
 
@@ -532,6 +661,10 @@
     $("activity-search").addEventListener("input", (event) => {
       state.query = event.target.value;
       renderActivity();
+    });
+    $("file-search").addEventListener("input", (event) => {
+      state.fileQuery = event.target.value;
+      renderFiles();
     });
     document.querySelectorAll("[data-filter]").forEach((button) => {
       button.addEventListener("click", () => {

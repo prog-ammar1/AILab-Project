@@ -1,11 +1,13 @@
 import argparse
 import getpass
+import ipaddress
 import os
 import shutil
 import socket
 import subprocess
 import sys
 import sysconfig
+import threading
 import time
 from pathlib import Path
 
@@ -15,6 +17,7 @@ from core.content_matcher import LocalContentMatcher
 from core.event_bus import EventBus, default_database_path
 from dashboard.web import serve
 from sensors.file_watcher import FileEventHandler
+from sensors.agent_server import create_agent_server
 from sensors.removable_monitor import RemovableDriveMonitor
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -34,25 +37,39 @@ def _mitmdump_executable() -> str:
     )
 
 
-def _wait_for_proxy(process: subprocess.Popen, port: int) -> None:
+def _wait_for_proxy(
+    process: subprocess.Popen, port: int, listen_host: str
+) -> None:
     deadline = time.monotonic() + 8
+    connection_host = (
+        "::1"
+        if listen_host == "::"
+        else "127.0.0.1"
+        if listen_host == "0.0.0.0"
+        else listen_host
+    )
     while time.monotonic() < deadline:
         if process.poll() is not None:
             raise RuntimeError(
                 "mitmdump exited during startup; check its terminal output "
                 "for the cause (the port may already be in use)."
             )
-        with socket.socket() as connection:
-            connection.settimeout(0.2)
-            if connection.connect_ex(("127.0.0.1", port)) == 0:
+        try:
+            with socket.create_connection(
+                (connection_host, port), timeout=0.2
+            ):
                 time.sleep(0.25)
                 if process.poll() is not None:
                     raise RuntimeError(
                         "mitmdump exited after startup; check its terminal output."
                     )
                 return
+        except OSError:
+            pass
         time.sleep(0.2)
-    raise TimeoutError(f"mitmdump did not listen on 127.0.0.1:{port} within 8 seconds")
+    raise TimeoutError(
+        f"mitmdump did not listen on {listen_host}:{port} within 8 seconds"
+    )
 
 
 def _stop_process(process: subprocess.Popen | None) -> None:
@@ -66,6 +83,15 @@ def _stop_process(process: subprocess.Popen | None) -> None:
         process.wait(timeout=5)
 
 
+def _is_loopback_address(host: str) -> bool:
+    if host.lower() == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         description="Run the local file monitor, proxy sensor, triage worker, and web dashboard."
@@ -73,8 +99,21 @@ def main() -> None:
     parser.add_argument("--watch-directory", type=Path, default=PROJECT_ROOT / "data")
     parser.add_argument("--database", type=Path, default=default_database_path())
     parser.add_argument("--model", default="qwen2.5:1.5b")
+    parser.add_argument("--proxy-host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8080)
     parser.add_argument("--ui-port", type=int, default=8765)
+    parser.add_argument(
+        "--agent-host",
+        help="enable the endpoint API and bind it to this address",
+    )
+    parser.add_argument("--agent-port", type=int, default=8766)
+    parser.add_argument(
+        "--agent-token",
+        default=os.environ.get("INSIDER_AGENT_TOKEN", ""),
+        help="shared agent API token (defaults to INSIDER_AGENT_TOKEN)",
+    )
+    parser.add_argument("--agent-tls-cert", type=Path)
+    parser.add_argument("--agent-tls-key", type=Path)
     parser.add_argument("--no-model", action="store_true")
     parser.add_argument("--no-browser", action="store_true")
     parser.add_argument("--no-usb-monitor", action="store_true")
@@ -88,10 +127,23 @@ def main() -> None:
         parser.error("--port must be between 1 and 65535")
     if not 1 <= args.ui_port <= 65535:
         parser.error("--ui-port must be between 1 and 65535")
+    if not 1 <= args.agent_port <= 65535:
+        parser.error("--agent-port must be between 1 and 65535")
+    if args.agent_port in {args.port, args.ui_port}:
+        parser.error("--agent-port must differ from --port and --ui-port")
     if args.refresh_seconds <= 0:
         parser.error("--refresh-seconds must be positive")
     if args.usb_poll_seconds <= 0:
         parser.error("--usb-poll-seconds must be positive")
+    if args.agent_host and not args.agent_token:
+        parser.error("set --agent-token or INSIDER_AGENT_TOKEN to enable the agent API")
+    if (args.agent_tls_cert is None) != (args.agent_tls_key is None):
+        parser.error("--agent-tls-cert and --agent-tls-key must be used together")
+    if args.agent_host and not _is_loopback_address(args.agent_host):
+        if args.agent_tls_cert is None:
+            parser.error("TLS certificate and key are required for a non-loopback agent API")
+    if not args.agent_host and (args.agent_tls_cert or args.agent_tls_key):
+        parser.error("--agent-host is required to enable the agent API")
 
     database_path = args.database.expanduser().resolve()
     database_path.parent.mkdir(parents=True, exist_ok=True)
@@ -111,6 +163,8 @@ def main() -> None:
     )
     proxy_process = None
     worker_process = None
+    agent_server = None
+    agent_thread: threading.Thread | None = None
     try:
         observer.schedule(
             file_handler,
@@ -122,6 +176,30 @@ def main() -> None:
         usb_monitor_enabled = (
             removable_monitor.start() if not args.no_usb_monitor else False
         )
+        if args.agent_host:
+            agent_server = create_agent_server(
+                bus,
+                host=args.agent_host,
+                port=args.agent_port,
+                token=args.agent_token,
+                tls_cert=(
+                    args.agent_tls_cert.expanduser().resolve()
+                    if args.agent_tls_cert
+                    else None
+                ),
+                tls_key=(
+                    args.agent_tls_key.expanduser().resolve()
+                    if args.agent_tls_key
+                    else None
+                ),
+            )
+            agent_thread = threading.Thread(
+                target=agent_server.serve_forever,
+                kwargs={"poll_interval": 0.25},
+                name="endpoint-agent-api",
+                daemon=True,
+            )
+            agent_thread.start()
 
         addon_path = PROJECT_ROOT / "sensors" / "network_watcher.py"
         proxy_process = subprocess.Popen(
@@ -129,7 +207,7 @@ def main() -> None:
                 _mitmdump_executable(),
                 "--quiet",
                 "--listen-host",
-                "127.0.0.1",
+                args.proxy_host,
                 "--listen-port",
                 str(args.port),
                 "-s",
@@ -138,7 +216,7 @@ def main() -> None:
             cwd=PROJECT_ROOT,
             env=environment,
         )
-        _wait_for_proxy(proxy_process, args.port)
+        _wait_for_proxy(proxy_process, args.port, args.proxy_host)
 
         worker_command = [
             sys.executable,
@@ -166,17 +244,21 @@ def main() -> None:
             f"Indexed {indexed_files} supported files "
             f"({indexed_fingerprints} fingerprints)."
         )
-        print(f"Proxy: 127.0.0.1:{args.port}")
+        print(f"Proxy: {args.proxy_host}:{args.port}")
         print("System proxy settings were not changed.")
+        if agent_server:
+            scheme = "https" if args.agent_tls_cert else "http"
+            print(f"Endpoint API: {scheme}://{args.agent_host}:{args.agent_port}")
         if usb_monitor_enabled:
             print("USB removable-drive monitoring is active.")
         elif args.no_usb_monitor:
             print("USB removable-drive monitoring is disabled by option.")
         else:
-            print("USB removable-drive monitoring is available on Windows only.")
+            print("USB removable-drive monitoring is unavailable on this platform.")
         serve(
             bus,
             watch_directory=root,
+            proxy_host=args.proxy_host,
             proxy_port=args.port,
             model=args.model,
             model_enabled=not args.no_model,
@@ -189,6 +271,12 @@ def main() -> None:
         print("\nStopping local monitor.")
     finally:
         removable_monitor.stop()
+        if agent_server is not None and agent_thread is not None:
+            agent_server.shutdown()
+        if agent_thread is not None:
+            agent_thread.join(timeout=3)
+        if agent_server is not None:
+            agent_server.server_close()
         if observer.is_alive():
             observer.stop()
             observer.join()

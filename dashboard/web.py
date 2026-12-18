@@ -1,10 +1,11 @@
 import argparse
+import ipaddress
 import json
 import threading
 import webbrowser
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from urllib.parse import urlsplit
 
 from core.event_bus import EventBus, default_database_path
@@ -13,7 +14,13 @@ from core.event_schema import EventKind, NormalizedEvent
 HTML_PATH = Path(__file__).with_name("index.html")
 
 
-def _event_record(event: NormalizedEvent) -> dict:
+def _display_name(path: str) -> str:
+    return PureWindowsPath(path).name if "\\" in path else Path(path).name
+
+
+def _event_record(
+    event: NormalizedEvent, endpoint_names: dict[str, str]
+) -> dict:
     is_file = event.kind == EventKind.FILE
     device_event = event.action in {
         "removable_drive_connected",
@@ -22,10 +29,11 @@ def _event_record(event: NormalizedEvent) -> dict:
     filename = (
         event.device_label
         if device_event and event.device_label
-        else Path(event.path or event.old_path or "").name
+        else _display_name(event.path or event.old_path or "")
         if is_file
         else ""
     )
+    endpoint_ip = event.endpoint_ip
     return {
         "id": event.event_id,
         "timestamp": event.timestamp.isoformat(),
@@ -34,17 +42,20 @@ def _event_record(event: NormalizedEvent) -> dict:
         "target": filename or event.dest_host or "Unknown destination",
         "size": event.size,
         "matched_files": [
-            Path(path).name for path in event.duplicate_paths
+            _display_name(path) for path in event.duplicate_paths
         ] or [
-            Path(match.file_path).name for match in event.content_matches
+            _display_name(match.file_path) for match in event.content_matches
         ],
         "storage_type": event.storage_type,
         "device_label": event.device_label,
+        "endpoint_ip": endpoint_ip,
+        "endpoint_name": endpoint_names.get(endpoint_ip or "", ""),
     }
 
 
-def _episode_record(episode: dict) -> dict:
+def _episode_record(episode: dict, endpoint_names: dict[str, str]) -> dict:
     correlation = episode.get("correlation", {})
+    endpoint_ip = episode.get("endpoint_ip")
     return {
         "id": episode["episode_id"],
         "timestamp": episode["timestamp"],
@@ -54,11 +65,13 @@ def _episode_record(episode: dict) -> dict:
         "justification": episode["justification"],
         "triage_source": episode.get("triage_source", "unknown"),
         "correlation_type": correlation.get("type", "unknown"),
+        "endpoint_ip": endpoint_ip,
+        "endpoint_name": endpoint_names.get(endpoint_ip or "", ""),
         "matched_files": [
-            Path(path).name for path in correlation.get("duplicate_paths", [])
+            _display_name(path) for path in correlation.get("duplicate_paths", [])
         ]
         or [
-            Path(match["file_path"]).name
+            _display_name(match["file_path"])
             for match in correlation.get("content_matches", [])
         ],
     }
@@ -73,29 +86,47 @@ def dashboard_payload(
     model_enabled: bool,
     refresh_seconds: float,
     usb_monitor_enabled: bool,
+    proxy_host: str = "127.0.0.1",
 ) -> dict:
     events = bus.recent_events(limit=80)
-    indexed_files = 0
-    for file_path in bus.content_index_paths():
-        try:
-            if Path(file_path).is_relative_to(watch_directory):
-                indexed_files += 1
-        except ValueError:
-            continue
+    endpoints = bus.list_endpoints()
+    endpoint_names = {
+        endpoint["endpoint_ip"]: endpoint["display_name"]
+        for endpoint in endpoints
+    }
+    indexed_file_records = [
+        {
+            "endpoint_ip": None,
+            "endpoint_name": "This server",
+            "root_path": str(watch_directory),
+            "file_path": record["file_path"],
+            "file_name": _display_name(record["file_path"]),
+            "size": record["size"],
+        }
+        for record in bus.content_index_records(watch_directory)
+    ]
+    indexed_file_records.extend(
+        {
+            **record,
+            "endpoint_name": record["display_name"] or record["endpoint_ip"],
+            "file_name": _display_name(record["file_path"]),
+        }
+        for record in bus.agent_file_records()
+    )
 
     metrics = bus.dashboard_metrics()
     return {
         "updated_at": datetime.now(timezone.utc).isoformat(),
         "config": {
             "watch_directory": str(watch_directory),
-            "proxy_address": f"127.0.0.1:{proxy_port}",
+            "proxy_address": f"{proxy_host}:{proxy_port}",
             "model": model if model_enabled else "Rule-based mode",
             "model_enabled": model_enabled,
             "refresh_seconds": refresh_seconds,
             "usb_monitor_enabled": usb_monitor_enabled,
         },
         "stats": {
-            "indexed_files": indexed_files,
+            "indexed_files": len(indexed_file_records),
             "recorded_requests": metrics["events"].get(EventKind.NETWORK.value, 0),
             "alerts": metrics["alert_count"],
             "episodes": metrics["episode_count"],
@@ -106,11 +137,16 @@ def dashboard_payload(
                 for event in events
             ),
         },
-        "events": [_event_record(event) for event in reversed(events)],
+        "events": [
+            _event_record(event, endpoint_names) for event in reversed(events)
+        ],
         "episodes": [
-            _episode_record(episode)
+            _episode_record(episode, endpoint_names)
             for episode in bus.list_episodes(limit=30)
         ],
+        "endpoints": endpoints,
+        "indexed_files": indexed_file_records[:2000],
+        "indexed_file_total": len(indexed_file_records),
     }
 
 
@@ -124,21 +160,24 @@ def create_server(
     ui_port: int,
     refresh_seconds: float = 2.5,
     usb_monitor_enabled: bool = False,
+    proxy_host: str = "127.0.0.1",
 ) -> ThreadingHTTPServer:
     index_html = HTML_PATH.read_bytes()
 
     class DashboardHandler(BaseHTTPRequestHandler):
-        def do_GET(self) -> None:
+        def _is_local_request(self) -> bool:
             host_header = self.headers.get("Host", "")
             try:
                 parsed_host = urlsplit("//" + host_header)
-                valid_host = (
+                return (
                     parsed_host.hostname in {"127.0.0.1", "localhost"}
                     and parsed_host.port == self.server.server_port
                 )
             except ValueError:
-                valid_host = False
-            if not valid_host:
+                return False
+
+        def do_GET(self) -> None:
+            if not self._is_local_request():
                 self.send_error(403, "Dashboard accepts local hostnames only")
                 return
 
@@ -151,6 +190,7 @@ def create_server(
                     bus,
                     watch_directory=watch_directory,
                     proxy_port=proxy_port,
+                    proxy_host=proxy_host,
                     model=model,
                     model_enabled=model_enabled,
                     refresh_seconds=refresh_seconds,
@@ -163,6 +203,39 @@ def create_server(
                 self._send(204, b"", "image/x-icon")
                 return
             self.send_error(404)
+
+        def do_POST(self) -> None:
+            if not self._is_local_request():
+                self.send_error(403, "Dashboard accepts local hostnames only")
+                return
+            if urlsplit(self.path).path != "/api/endpoints":
+                self.send_error(404)
+                return
+            try:
+                length = int(self.headers.get("Content-Length", ""))
+                if not 1 <= length <= 4096:
+                    raise ValueError("request body size is invalid")
+                payload = json.loads(self.rfile.read(length))
+                if not isinstance(payload, dict):
+                    raise ValueError("request body must be an object")
+                endpoint_ip = str(ipaddress.ip_address(payload.get("ip", "")))
+                display_name = payload.get("name")
+                if not isinstance(display_name, str) or len(display_name) > 80:
+                    raise ValueError("endpoint name must be at most 80 characters")
+                display_name = display_name.strip()
+            except (TypeError, ValueError, json.JSONDecodeError) as error:
+                self._send(
+                    400,
+                    json.dumps({"error": str(error)}).encode("utf-8"),
+                    "application/json; charset=utf-8",
+                )
+                return
+            try:
+                bus.set_endpoint_name(endpoint_ip, display_name)
+            except KeyError:
+                self._send(404, b'{"error":"unknown endpoint"}', "application/json")
+                return
+            self._send(200, b'{"saved":true}', "application/json")
 
         def _send(self, status: int, body: bytes, content_type: str) -> None:
             self.send_response(status)
@@ -205,6 +278,7 @@ def serve(
     open_browser: bool = True,
     refresh_seconds: float = 2.5,
     usb_monitor_enabled: bool = False,
+    proxy_host: str = "127.0.0.1",
 ) -> None:
     server = create_server(
         bus,
@@ -215,6 +289,7 @@ def serve(
         ui_port=ui_port,
         refresh_seconds=refresh_seconds,
         usb_monitor_enabled=usb_monitor_enabled,
+        proxy_host=proxy_host,
     )
     address = f"http://127.0.0.1:{ui_port}"
     print(f"Dashboard: {address}")

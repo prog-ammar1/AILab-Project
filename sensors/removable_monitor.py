@@ -1,6 +1,8 @@
 import ctypes
 import logging
 import os
+import re
+import sys
 import threading
 from pathlib import Path
 from typing import Callable
@@ -20,6 +22,10 @@ def _is_windows() -> bool:
     return os.name == "nt"
 
 
+def _is_linux() -> bool:
+    return sys.platform.startswith("linux")
+
+
 def _logical_drive_roots(mask: int) -> list[str]:
     return [
         f"{chr(ord('A') + index)}:\\"
@@ -34,7 +40,66 @@ def _removable_roots(
     return [Path(root) for root in roots if drive_type(root) == DRIVE_REMOVABLE]
 
 
+def _unescape_mount_field(value: str) -> str:
+    return re.sub(
+        r"\\([0-7]{3})",
+        lambda match: chr(int(match.group(1), 8)),
+        value,
+    )
+
+
+def _is_linux_removable_device(device_name: str, sysfs_root: Path) -> bool:
+    device_path = sysfs_root / device_name
+    if not device_path.exists():
+        return False
+    resolved = device_path.resolve()
+    for candidate in (resolved, *resolved.parents):
+        removable_path = candidate / "removable"
+        try:
+            if removable_path.read_text(encoding="ascii").strip() == "1":
+                return True
+        except OSError:
+            pass
+        if any(
+            part.startswith("usb") and part[3:].isdigit()
+            for part in candidate.parts
+        ):
+            return True
+    return False
+
+
+def _linux_removable_mounts(
+    mountinfo_path: Path = Path("/proc/self/mountinfo"),
+    sysfs_root: Path = Path("/sys/class/block"),
+) -> list[Path]:
+    try:
+        mountinfo = mountinfo_path.read_text(encoding="utf-8")
+    except OSError as error:
+        logger.warning("Could not read Linux mount information: %s", error)
+        return []
+
+    mounts: dict[str, Path] = {}
+    for line in mountinfo.splitlines():
+        fields = line.split()
+        try:
+            separator = fields.index("-")
+            mount_point = Path(_unescape_mount_field(fields[4]))
+            source = _unescape_mount_field(fields[separator + 2])
+        except (IndexError, ValueError):
+            continue
+        if not source.startswith("/dev/"):
+            continue
+        device_name = Path(source).resolve().name
+        if not device_name or not _is_linux_removable_device(device_name, sysfs_root):
+            continue
+        root = mount_point.resolve()
+        mounts[str(root)] = root
+    return list(mounts.values())
+
+
 def discover_removable_drives() -> list[Path]:
+    if _is_linux():
+        return _linux_removable_mounts()
     if not _is_windows():
         return []
 
@@ -77,7 +142,7 @@ class RemovableDriveMonitor:
 
     @property
     def enabled(self) -> bool:
-        return _is_windows()
+        return _is_windows() or _is_linux()
 
     def start(self) -> bool:
         if not self.enabled:
@@ -115,7 +180,7 @@ class RemovableDriveMonitor:
                 continue
             if not root.is_dir():
                 continue
-            label = f"USB drive ({root.drive})"
+            label = _device_label(root)
             handler = FileEventHandler(
                 self.bus,
                 self.user,
@@ -147,7 +212,7 @@ class RemovableDriveMonitor:
         *,
         device_label: str | None = None,
     ) -> None:
-        label = device_label or f"USB drive ({root.drive})"
+        label = device_label or _device_label(root)
         self.bus.append_event(
             NormalizedEvent(
                 kind=EventKind.FILE,
@@ -165,3 +230,7 @@ class RemovableDriveMonitor:
                 self.poll_once()
             except OSError:
                 logger.exception("Could not refresh removable-drive monitoring")
+
+
+def _device_label(root: Path) -> str:
+    return f"USB drive ({root.drive or root.name or root})"
