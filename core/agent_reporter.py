@@ -3,14 +3,13 @@ import logging
 import queue
 import ssl
 import threading
-from pathlib import Path
 from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
 
 from core.event_bus import EventBus
-from core.event_schema import EventKind, NormalizedEvent
+from core.event_schema import NormalizedEvent
 
 logger = logging.getLogger(__name__)
 
@@ -22,7 +21,6 @@ class AgentReporter:
         *,
         server_url: str,
         token: str,
-        watch_directory: Path,
         ca_cert: Path | None = None,
     ):
         parsed = urlsplit(server_url)
@@ -41,8 +39,15 @@ class AgentReporter:
         self.bus = bus
         self.server_url = server_url.rstrip("/")
         self.token = token
-        self.watch_directory = watch_directory.resolve()
         self.ca_cert = ca_cert
+        self._reportable_actions = {
+            "copy_detected",
+            "copy_renamed",
+            "copy_modified",
+            "copy_deleted",
+            "removable_drive_connected",
+            "removable_drive_disconnected",
+        }
         self._queue: queue.Queue[tuple[str, Any] | None] = queue.Queue()
         self._stop_event = threading.Event()
         self._thread: threading.Thread | None = None
@@ -63,26 +68,9 @@ class AgentReporter:
             self._thread.join(timeout=6)
 
     def record_event(self, event: NormalizedEvent) -> None:
-        self._queue.put(("event", event.model_dump(mode="json")))
-        if event.kind != EventKind.FILE or not event.path:
+        if event.action not in self._reportable_actions:
             return
-        try:
-            in_watch_folder = Path(event.path).resolve().is_relative_to(
-                self.watch_directory
-            )
-        except (OSError, ValueError):
-            in_watch_folder = False
-        if in_watch_folder:
-            self.submit_inventory()
-
-    def submit_inventory(self) -> None:
-        self._queue.put(("inventory", None))
-
-    def _inventory_payload(self) -> dict[str, Any]:
-        return {
-            "root_path": str(self.watch_directory),
-            "files": self.bus.content_index_records(self.watch_directory),
-        }
+        self._queue.put(("event", event.model_dump(mode="json")))
 
     def _post(self, path: str, payload: dict[str, Any]) -> None:
         body = json.dumps(payload, separators=(",", ":")).encode("utf-8")
@@ -115,13 +103,10 @@ class AgentReporter:
             item = self._queue.get()
             if item is None:
                 return
-            kind, payload = item
+            _, payload = item
             while not self._stop_event.is_set():
                 try:
-                    if kind == "event":
-                        self._post("/v1/events", payload)
-                    else:
-                        self._post("/v1/inventory", self._inventory_payload())
+                    self._post("/v1/events", payload)
                     break
                 except (URLError, TimeoutError, OSError) as error:
                     logger.warning("Could not report to central server: %s", error)

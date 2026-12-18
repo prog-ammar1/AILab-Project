@@ -197,3 +197,46 @@ def test_dashboard_maps_endpoint_ip_and_lists_remote_file_sizes(tmp_path):
         server.server_close()
         thread.join(timeout=3)
         bus.close()
+
+
+def test_dashboard_activity_api_loads_requested_log_batch(tmp_path):
+    bus = EventBus(":memory:")
+    timestamp = datetime.now(timezone.utc)
+    for index in range(120):
+        bus.append_event(
+            NormalizedEvent(
+                kind=EventKind.FILE,
+                action="created",
+                user="test-user",
+                timestamp=timestamp.replace(microsecond=index * 1000),
+                path=f"/synthetic/log-{index:03}.txt",
+            )
+        )
+    server = create_server(
+        bus,
+        watch_directory=tmp_path.resolve(),
+        proxy_port=8080,
+        model="qwen2.5:1.5b",
+        model_enabled=False,
+        ui_port=0,
+    )
+    thread = Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    address = f"http://127.0.0.1:{server.server_address[1]}"
+    try:
+        with urlopen(address + "/api/dashboard?event_limit=50") as response:
+            first_batch = json.loads(response.read())
+        with urlopen(address + "/api/dashboard?event_limit=100") as response:
+            expanded_batch = json.loads(response.read())
+
+        assert first_batch["events_loaded"] == 50
+        assert first_batch["events_total"] == 120
+        assert first_batch["events"][0]["target"] == "log-119.txt"
+        assert first_batch["events"][-1]["target"] == "log-070.txt"
+        assert expanded_batch["events_loaded"] == 100
+        assert expanded_batch["events"][-1]["target"] == "log-020.txt"
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=3)
+        bus.close()

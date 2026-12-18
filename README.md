@@ -20,7 +20,7 @@ This indexes files already in `data`, watches for changes, starts mitmdump on `1
 
 ## Hub and endpoint agents
 
-The default command is still the all-in-one single-device setup. To monitor other computers, run the application as a hub and run `core.agent` on each endpoint. Install the project requirements on each machine; endpoint agents do not need Ollama. The hub stores received file paths, sizes, SHA-256 digests, text-fingerprint hashes, and file events, but not raw file contents.
+The default command is still the all-in-one single-device setup. To monitor other computers, run the application as a hub and run `core.agent` on each endpoint. Install the project requirements on each machine; endpoint agents do not need Ollama. The hub's `--watch-directory` is the protected baseline. The endpoint agent does **not** watch a local protected folder: it downloads the hub's SHA-256 and text-fingerprint catalog, checks mounted USB files locally, and reports USB connection and matching-copy events. File bytes and extracted text are not sent to the hub.
 
 On the hub, set a long random token and provide a TLS certificate whose SAN matches the hub hostname. Bind only to interfaces reachable by managed devices and restrict both ports with the host/network firewall:
 
@@ -31,23 +31,35 @@ python -m core.application `
   --proxy-host 0.0.0.0 `
   --agent-host 0.0.0.0 `
   --agent-port 8766 `
+  --no-usb-monitor `
   --agent-tls-cert "C:\certs\hub.crt" `
   --agent-tls-key "C:\certs\hub.key"
 ```
 
 Port `8766` is the authenticated, TLS-protected agent API. Port `8080` is the HTTP proxy; configure managed browsers to use `http://<hub-address>:8080` and install the mitmproxy CA only on authorized test/managed endpoints if HTTPS body inspection is required. Do not expose either listener to the public internet.
 
-On each endpoint, use the same token, the protected folder to index, and a CA certificate trusted for the hub API certificate:
+On each endpoint, use the same token and a CA certificate trusted for the hub API certificate. The protected folder is configured on the hub, not on the endpoint:
 
 ```powershell
 $env:INSIDER_AGENT_TOKEN = "<same-shared-token>"
 python -m core.agent `
-  --watch-directory "C:\SensitiveFiles" `
   --server-url "https://hub.example:8766" `
   --ca-cert "C:\certs\internal-ca.crt"
 ```
 
-On Linux, use the equivalent `export INSIDER_AGENT_TOKEN=...` and `python -m core.agent --watch-directory /path/to/protected --server-url https://hub.example:8766 --ca-cert /path/to/internal-ca.crt`. Run the agent as a user that can read the protected folder and mounted USB filesystems. It scans the watched folder and USB drives, then reports file events and an inventory snapshot to the hub. Keep it running for ongoing USB monitoring; this prototype does not install itself as a Windows service or systemd unit. While connected, transient reporting failures are retried; queued events are currently in memory and may not be delivered if the agent is stopped or crashes before retry succeeds.
+For a same-machine test, start the hub and endpoint agent in separate terminals using loopback HTTP and the same token. Disable USB monitoring on the hub to prevent duplicate device events:
+
+```powershell
+# Hub terminal
+$env:INSIDER_AGENT_TOKEN = "replace-with-the-same-test-token"
+python -m core.application --watch-directory data --agent-host 127.0.0.1 --agent-port 8766 --no-usb-monitor
+
+# Endpoint-agent terminal
+$env:INSIDER_AGENT_TOKEN = "replace-with-the-same-test-token"
+python -m core.agent --database "storage\endpoint-agent.db" --server-url "http://127.0.0.1:8766"
+```
+
+The hub indexes its protected folder and supplies the baseline fingerprints. The agent needs access to mounted USB filesystems, but not to a local protected folder. On Linux, use `export INSIDER_AGENT_TOKEN=...` and run `python -m core.agent --server-url https://hub.example:8766 --ca-cert /path/to/internal-ca.crt`. The agent downloads the catalog at startup and refreshes it every 60 seconds by default; `--fingerprint-refresh-seconds` changes that interval. Keep it running for ongoing USB monitoring; this prototype does not install itself as a Windows service or systemd unit. While connected, transient reporting failures are retried; queued events are currently in memory and may not be delivered if the agent is stopped or crashes before retry succeeds.
 
 The hub dashboard remains local at `http://127.0.0.1:8765`. It lists indexed folders/files and sizes, endpoint IPs, and lets you assign a display name to an IP; without a mapping, the IP is shown. IP attribution uses the address observed by the hub, so NAT, VPNs, or address changes can affect it. A central proxy can compare requests against file fingerprints received from agents, including exact SHA-256 matches. Keep the hub database private because file paths and fingerprints are sensitive metadata.
 

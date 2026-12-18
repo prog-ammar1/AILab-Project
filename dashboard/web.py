@@ -6,7 +6,7 @@ import webbrowser
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path, PureWindowsPath
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 from core.event_bus import EventBus, default_database_path
 from core.event_schema import EventKind, NormalizedEvent
@@ -87,8 +87,11 @@ def dashboard_payload(
     refresh_seconds: float,
     usb_monitor_enabled: bool,
     proxy_host: str = "127.0.0.1",
+    event_limit: int = 50,
 ) -> dict:
-    events = bus.recent_events(limit=80)
+    if not 1 <= event_limit <= 5000:
+        raise ValueError("event_limit must be between 1 and 5000")
+    events = bus.recent_events(limit=event_limit)
     endpoints = bus.list_endpoints()
     endpoint_names = {
         endpoint["endpoint_ip"]: endpoint["display_name"]
@@ -140,6 +143,8 @@ def dashboard_payload(
         "events": [
             _event_record(event, endpoint_names) for event in reversed(events)
         ],
+        "events_total": sum(metrics["events"].values()),
+        "events_loaded": len(events),
         "episodes": [
             _episode_record(episode, endpoint_names)
             for episode in bus.list_episodes(limit=30)
@@ -186,6 +191,15 @@ def create_server(
                 self._send(200, index_html, "text/html; charset=utf-8")
                 return
             if path == "/api/dashboard":
+                query = parse_qs(urlsplit(self.path).query)
+                try:
+                    event_limit = int(query.get("event_limit", ["50"])[0])
+                except ValueError:
+                    self.send_error(400, "event_limit must be an integer")
+                    return
+                if not 1 <= event_limit <= 5000:
+                    self.send_error(400, "event_limit must be between 1 and 5000")
+                    return
                 payload = dashboard_payload(
                     bus,
                     watch_directory=watch_directory,
@@ -195,6 +209,7 @@ def create_server(
                     model_enabled=model_enabled,
                     refresh_seconds=refresh_seconds,
                     usb_monitor_enabled=usb_monitor_enabled,
+                    event_limit=event_limit,
                 )
                 body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
                 self._send(200, body, "application/json; charset=utf-8")

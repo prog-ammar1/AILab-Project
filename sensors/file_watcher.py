@@ -3,6 +3,7 @@ import getpass
 import logging
 import os
 from pathlib import Path
+from typing import Protocol
 
 from watchdog.events import FileSystemEvent, FileSystemEventHandler
 from watchdog.observers import Observer
@@ -15,12 +16,22 @@ from core.orchestrator import Orchestrator
 logger = logging.getLogger(__name__)
 
 
+class ContentMatcher(Protocol):
+    def index_file(self, file_path: str | Path) -> int: ...
+
+    def remove_file(self, file_path: str | Path) -> None: ...
+
+    def find_duplicate_paths(
+        self, file_path: str | Path, *, exclude_paths: set[str] | None = None
+    ) -> tuple[list[str], str | None]: ...
+
+
 class FileEventHandler(FileSystemEventHandler):
     def __init__(
         self,
         bus: EventBus,
         user: str,
-        content_matcher: LocalContentMatcher | None = None,
+        content_matcher: ContentMatcher | None = None,
         *,
         removable: bool = False,
         device_label: str | None = None,

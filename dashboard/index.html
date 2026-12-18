@@ -12,7 +12,7 @@
       --muted: #78839a;
       --line: #e8ebf2;
       --paper: #ffffff;
-      --canvas: #f5f7fb;
+      --canvas: #eef3f9;
       --nav: #111a2e;
       --nav-muted: #9ba8bf;
       --teal: #0eaa91;
@@ -29,7 +29,14 @@
     }
 
     * { box-sizing: border-box; }
-    body { margin: 0; min-width: 320px; background: var(--canvas); color: var(--ink); }
+    body {
+      margin: 0; min-width: 320px;
+      background:
+        radial-gradient(circle at 88% 0%, rgba(35, 177, 164, .09), transparent 25rem),
+        radial-gradient(circle at 0% 40%, rgba(84, 120, 220, .055), transparent 30rem),
+        var(--canvas);
+      color: var(--ink);
+    }
     button, input { font: inherit; }
     button { cursor: pointer; }
     .app { min-height: 100vh; display: grid; grid-template-columns: 252px minmax(0, 1fr); }
@@ -68,8 +75,8 @@
     .privacy-card p { margin: 9px 0 0; color: #91a0b7; font-size: 11px; line-height: 1.65; }
     .sidebar-foot { margin: 17px 4px 0; color: #63718a; font-size: 10px; }
 
-    .main { width: 100%; max-width: 1660px; margin: 0 auto; padding: 30px 42px 44px; }
-    .topbar { display: flex; align-items: center; justify-content: space-between; gap: 15px; margin-bottom: 32px; }
+    .main { width: 100%; max-width: 1510px; margin: 0 auto; padding: 30px 42px 54px; }
+    .topbar { display: flex; align-items: center; justify-content: space-between; gap: 15px; margin-bottom: 24px; }
     .crumb { color: #8994a9; font-size: 11px; font-weight: 700; letter-spacing: .1em; }
     .top-actions { display: flex; align-items: center; gap: 11px; }
     .local-pill, .live-pill {
@@ -86,17 +93,36 @@
     }
     .top-button:hover { border-color: #cbd3e1; background: #fbfcfe; }
     .top-button svg { width: 14px; height: 14px; }
-    .hero { display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; margin-bottom: 24px; }
-    .eyebrow { margin-bottom: 8px; color: var(--teal-dark); font-size: 10px; font-weight: 780; letter-spacing: .14em; }
-    h1 { margin: 0; color: #17213a; font-size: clamp(27px, 3vw, 35px); line-height: 1.12; letter-spacing: -.045em; }
-    .hero-copy { margin: 9px 0 0; color: var(--muted); font-size: 13px; line-height: 1.6; }
-    .updated { color: #8994a9; font-size: 11px; white-space: nowrap; }
+    .hero {
+      position: relative; overflow: hidden; display: flex; align-items: flex-end;
+      justify-content: space-between; gap: 24px; margin-bottom: 21px; padding: 27px 30px;
+      border: 1px solid rgba(115, 149, 196, .16); border-radius: 19px;
+      background:
+        radial-gradient(circle at 85% 20%, rgba(40, 211, 179, .18), transparent 20rem),
+        linear-gradient(118deg, #111b31 0%, #1a2c4a 62%, #1e3c56 100%);
+      box-shadow: 0 18px 42px rgba(17, 30, 55, .13);
+    }
+    .hero::after {
+      content: ""; position: absolute; width: 200px; height: 200px; right: 12%;
+      top: -135px; border: 1px solid rgba(207, 255, 246, .12); border-radius: 50%;
+      box-shadow: 0 0 0 24px rgba(207, 255, 246, .025), 0 0 0 48px rgba(207, 255, 246, .02);
+      pointer-events: none;
+    }
+    .hero > div { position: relative; z-index: 1; }
+    .eyebrow { margin-bottom: 9px; color: #63e0c6; font-size: 10px; font-weight: 780; letter-spacing: .16em; }
+    h1 { margin: 0; color: #fff; font-size: clamp(29px, 3vw, 38px); line-height: 1.12; letter-spacing: -.045em; }
+    .hero-copy { margin: 10px 0 0; color: #b6c4d9; font-size: 13px; line-height: 1.6; }
+    .updated { padding: 8px 11px; color: #d3e2f2; border: 1px solid rgba(215, 231, 248, .14); border-radius: 999px; background: rgba(255,255,255,.06); font-size: 10px; white-space: nowrap; }
 
     .metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 15px; margin-bottom: 20px; }
     .metric {
-      min-height: 130px; padding: 18px 19px; border: 1px solid var(--line); border-radius: 13px;
-      background: var(--paper); box-shadow: var(--shadow);
+      position: relative; overflow: hidden; min-height: 130px; padding: 18px 19px;
+      border: 1px solid #e3eaf3; border-radius: 16px;
+      background: linear-gradient(145deg, #fff, #fbfcff); box-shadow: 0 8px 24px rgba(27,42,75,.045);
+      transition: transform .18s ease, box-shadow .18s ease, border-color .18s ease;
     }
+    .metric::before { content: ""; position: absolute; inset: 0 auto 0 0; width: 3px; background: linear-gradient(#37c9ae, #7a9cf1); opacity: .8; }
+    .metric:hover { transform: translateY(-2px); border-color: #d8e2ef; box-shadow: 0 14px 30px rgba(27,42,75,.075); }
     .metric-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
     .metric-label { color: #78839a; font-size: 11px; font-weight: 670; }
     .metric-icon { width: 31px; height: 31px; display: grid; place-items: center; border-radius: 9px; }
@@ -108,10 +134,16 @@
     .metric-value { margin-top: 13px; color: #17213a; font-size: 29px; font-weight: 760; letter-spacing: -.05em; }
     .metric-foot { margin-top: 3px; color: #9aa3b4; font-size: 10px; }
 
-    .content-grid { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(280px, .86fr); gap: 18px; align-items: start; }
-    .panel { overflow: hidden; border: 1px solid var(--line); border-radius: 13px; background: var(--paper); box-shadow: var(--shadow); }
-    .panel + .panel { margin-top: 18px; }
-    .panel-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 19px 21px 16px; }
+    .panel {
+      overflow: hidden; margin-top: 20px; border: 1px solid #e2e9f2;
+      border-radius: 16px; background: rgba(255,255,255,.96);
+      box-shadow: 0 9px 28px rgba(27,42,75,.05);
+    }
+    .panel-head {
+      display: flex; align-items: center; justify-content: space-between; gap: 12px;
+      padding: 20px 23px 17px; border-bottom: 1px solid #f0f3f7;
+      background: linear-gradient(180deg, #fff, #fcfdff);
+    }
     .panel-title { margin: 0; color: #202b43; font-size: 14px; font-weight: 730; letter-spacing: -.01em; }
     .panel-subtitle { margin: 5px 0 0; color: #929caf; font-size: 10px; }
     .text-link { color: var(--teal-dark); border: 0; background: none; font-size: 11px; font-weight: 720; }
@@ -157,7 +189,13 @@
     .action-badge.normal { color: #68758d; background: #f2f4f7; }
     .empty { padding: 36px 20px; color: #8c97aa; text-align: center; font-size: 11px; line-height: 1.7; }
     .empty strong { display: block; margin-bottom: 4px; color: #59657b; font-size: 12px; }
-    .table-foot { padding: 11px 21px; color: #9aa3b3; border-top: 1px solid #f0f2f6; font-size: 9px; }
+    .table-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 21px; color: #8c97aa; border-top: 1px solid #edf1f6; background: #fcfdff; font-size: 10px; }
+    .show-more {
+      padding: 8px 12px; color: #087c69; border: 1px solid #ccece4; border-radius: 8px;
+      background: #effaf7; font-size: 10px; font-weight: 740; transition: .16s ease;
+    }
+    .show-more:hover { color: #fff; border-color: #078773; background: #078773; }
+    .show-more:focus-visible, .top-button:focus-visible, .filter:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid rgba(52, 190, 166, .28); outline-offset: 2px; }
 
     .episode-list { display: grid; }
     .episode {
@@ -182,12 +220,12 @@
     .risk-fill.medium { background: #e8ad4c; }
     .risk-fill.low { background: #39b9a2; }
     .risk-number { color: #657187; font-size: 10px; font-weight: 700; text-align: right; }
-    .config-panel { padding: 18px 20px; }
-    .config-title { margin: 0 0 15px; color: #27324a; font-size: 12px; font-weight: 730; }
+    .config-panel { padding: 0 20px 12px; }
+    .config-title { margin: 0 -20px 6px; padding: 20px 22px 16px; color: #27324a; border-bottom: 1px solid #f0f3f7; background: linear-gradient(180deg, #fff, #fcfdff); font-size: 14px; font-weight: 730; }
     .config-item { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 9px 0; border-top: 1px solid #f0f2f6; }
     .config-key { color: #98a1b1; font-size: 10px; }
     .config-value { max-width: 68%; color: #526078; font-size: 10px; font-weight: 670; text-align: right; overflow-wrap: anywhere; }
-    .inventory-panel, .endpoints-panel { margin-top: 18px; }
+    .inventory-panel, .endpoints-panel { margin-top: 20px; }
     .file-path { max-width: 360px; color: #929caf; font-size: 9px; overflow-wrap: anywhere; }
     .endpoint-list { display: grid; }
     .endpoint-row { display: grid; grid-template-columns: minmax(150px, 1fr) minmax(180px, 1.2fr) auto; align-items: center; gap: 14px; padding: 14px 21px; border-top: 1px solid #f0f2f6; }
@@ -195,7 +233,7 @@
     .endpoint-address { color: #303b52; font-size: 11px; font-weight: 700; overflow-wrap: anywhere; }
     .endpoint-seen { margin-top: 4px; color: #9aa3b3; font-size: 9px; }
     .endpoint-form { display: flex; gap: 7px; }
-    .endpoint-form input { width: 100%; min-width: 0; padding: 8px 9px; border: 1px solid var(--line); border-radius: 7px; color: var(--ink); font-size: 10px; }
+    .endpoint-form input { width: 100%; min-width: 0; padding: 9px 11px; border: 1px solid var(--line); border-radius: 8px; color: var(--ink); font-size: 11px; }
     .endpoint-form button { padding: 8px 11px; border: 0; border-radius: 7px; color: white; background: var(--teal-dark); font-size: 10px; font-weight: 700; }
     .endpoint-form button:hover { background: #066f5e; }
     .config-status { color: #07816e; }
@@ -206,7 +244,6 @@
     @media (max-width: 1120px) {
       .main { padding-right: 27px; padding-left: 27px; }
       .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-      .content-grid { grid-template-columns: minmax(0, 1.35fr) minmax(260px, .85fr); }
     }
     @media (max-width: 820px) {
       .app { display: block; }
@@ -219,10 +256,7 @@
       .topbar { flex-wrap: wrap; margin-bottom: 25px; }
       .crumb { white-space: nowrap; }
       .top-actions { flex-wrap: wrap; justify-content: flex-end; }
-      .content-grid { grid-template-columns: 1fr; }
-      .content-side { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
-      .panel + .panel { margin-top: 0; }
-      .inventory-panel, .endpoints-panel { margin-top: 14px; }
+      .hero { padding: 24px; }
     }
     @media (max-width: 560px) {
       .main { padding: 19px 13px 28px; }
@@ -244,9 +278,9 @@
       th, td { padding-right: 10px; padding-left: 10px; }
       th:first-child, td:first-child { padding-left: 15px; }
       th:last-child, td:last-child { padding-right: 15px; }
-      .content-side { grid-template-columns: 1fr; }
       .endpoint-row { grid-template-columns: 1fr; gap: 9px; padding: 13px 15px; }
       .endpoint-form { max-width: 480px; }
+      .table-foot { align-items: flex-start; flex-direction: column; padding: 11px 15px; }
     }
     @media (prefers-reduced-motion: reduce) {
       *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; }
@@ -276,6 +310,12 @@
         <button class="nav-link" data-scroll="episodes" type="button">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3 20 7v5c0 4.1-3.1 7.5-8 9-4.9-1.5-8-4.9-8-9V7l8-4Z"/><path d="M12 8v5m0 3h.01"/></svg>Review episodes
           <span id="nav-alert-count" class="nav-count"></span>
+        </button>
+        <button class="nav-link" data-scroll="risk-distribution" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 19V5m0 14h16"/><path d="m7 15 3-4 3 2 4-7"/></svg>Risk distribution
+        </button>
+        <button class="nav-link" data-scroll="monitor-status" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1-1.7 2.9-.2-.1a1.7 1.7 0 0 0-1.8.2l-.2.1h-3.4l-.1-.2a1.7 1.7 0 0 0-1.5-1l-.2 0-1.7-2.9.1-.2a1.7 1.7 0 0 0-.3-1.7l-.1-.2v-3.4l.2-.1a1.7 1.7 0 0 0 .9-1.5l0-.2 2.9-1.7.2.1a1.7 1.7 0 0 0 1.7-.3l.2-.1h3.4l.1.2a1.7 1.7 0 0 0 1.5.9l.2 0 1.7 2.9-.1.2a1.7 1.7 0 0 0 .3 1.7l.1.2V15z"/></svg>Monitor status
         </button>
         <button class="nav-link" data-scroll="files-indexed" type="button">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M5 3h9l5 5v13H5z"/><path d="M14 3v6h5M8 14h8m-8 3h8"/></svg>Indexed files
@@ -338,8 +378,7 @@
         </article>
       </section>
 
-      <div class="content-grid">
-        <section class="panel" id="activity">
+      <section class="panel" id="activity">
           <div class="panel-head">
             <div><h2 class="panel-title">Live activity</h2><p class="panel-subtitle">Recent file changes and outbound request signals</p></div>
             <label class="search">
@@ -360,36 +399,36 @@
             </table>
             <div id="activity-empty" class="empty" hidden><strong>No activity to show</strong>File and proxy events will appear here as they are recorded.</div>
           </div>
-          <div id="activity-foot" class="table-foot">Latest activity is refreshed automatically.</div>
-        </section>
+          <div class="table-foot">
+            <span id="activity-foot">Showing recent activity</span>
+            <button id="show-more-activity" class="show-more" type="button" hidden>Show 50 more</button>
+          </div>
+      </section>
 
-        <div class="content-side">
-          <section class="panel" id="episodes">
-            <div class="panel-head">
-              <div><h2 class="panel-title">Review episodes</h2><p class="panel-subtitle">Correlated events and content matches</p></div>
-              <button id="view-alerts" class="text-link" type="button">View all</button>
-            </div>
-            <div id="episode-list" class="episode-list"></div>
-            <div id="episode-empty" class="empty" hidden><strong>All quiet for now</strong>Review episodes appear when activity meets your configured rules.</div>
-          </section>
-
-          <section class="panel risk-panel">
-            <div class="panel-head">
-              <div><h2 class="panel-title">Risk distribution</h2><p class="panel-subtitle">Episodes by assigned risk tier</p></div>
-            </div>
-            <div id="risk-body" class="risk-body"></div>
-          </section>
-
-          <section class="panel config-panel">
-            <h2 class="config-title">Monitor status</h2>
-            <div class="config-item"><span class="config-key">Watch folder</span><span id="config-folder" class="config-value">—</span></div>
-            <div class="config-item"><span class="config-key">Proxy listener</span><span id="config-proxy" class="config-value">—</span></div>
-            <div class="config-item"><span class="config-key">Triage</span><span id="config-model" class="config-value">—</span></div>
-            <div class="config-item"><span class="config-key">USB monitoring</span><span id="config-usb" class="config-value">—</span></div>
-            <div class="config-item"><span class="config-key">Data handling</span><span class="config-value config-status">No raw content retained</span></div>
-          </section>
+      <section class="panel" id="episodes">
+        <div class="panel-head">
+          <div><h2 class="panel-title">Review episodes</h2><p class="panel-subtitle">Correlated events and content matches</p></div>
+          <button id="view-alerts" class="text-link" type="button">View all</button>
         </div>
-      </div>
+        <div id="episode-list" class="episode-list"></div>
+        <div id="episode-empty" class="empty" hidden><strong>All quiet for now</strong>Review episodes appear when activity meets your configured rules.</div>
+      </section>
+
+      <section class="panel risk-panel" id="risk-distribution">
+        <div class="panel-head">
+          <div><h2 class="panel-title">Risk distribution</h2><p class="panel-subtitle">Episodes by assigned risk tier</p></div>
+        </div>
+        <div id="risk-body" class="risk-body"></div>
+      </section>
+
+      <section class="panel config-panel" id="monitor-status">
+        <h2 class="config-title">Monitor status</h2>
+        <div class="config-item"><span class="config-key">Watch folder</span><span id="config-folder" class="config-value">—</span></div>
+        <div class="config-item"><span class="config-key">Proxy listener</span><span id="config-proxy" class="config-value">—</span></div>
+        <div class="config-item"><span class="config-key">Triage</span><span id="config-model" class="config-value">—</span></div>
+        <div class="config-item"><span class="config-key">USB monitoring</span><span id="config-usb" class="config-value">—</span></div>
+        <div class="config-item"><span class="config-key">Data handling</span><span class="config-value config-status">No raw content retained</span></div>
+      </section>
 
       <section class="panel inventory-panel" id="files-indexed">
         <div class="panel-head">
@@ -422,7 +461,7 @@
   <div id="toast" class="toast" role="status" hidden></div>
 
   <script>
-    const state = { data: null, filter: "all", query: "", fileQuery: "", paused: false, showAllEpisodes: false, timer: null };
+    const state = { data: null, filter: "all", query: "", fileQuery: "", endpointDrafts: {}, eventLimit: 50, paused: false, showAllEpisodes: false, timer: null };
     const $ = (id) => document.getElementById(id);
     const escapeHtml = (value) => String(value ?? "").replace(/[&<>"']/g, (char) => ({
       "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
@@ -487,7 +526,11 @@
         </tr>`;
       }).join("");
       $("activity-empty").hidden = filtered.length !== 0;
-      $("activity-foot").textContent = `Showing ${number(filtered.length)} of ${number(events.length)} recent events`;
+      const total = Number(state.data?.events_total || events.length);
+      $("activity-foot").textContent = `Loaded ${number(events.length)} of ${number(total)} logs · ${number(filtered.length)} match current filters`;
+      const showMore = $("show-more-activity");
+      showMore.hidden = events.length >= total || events.length >= 5000;
+      showMore.textContent = `Show 50 more${total - events.length > 50 ? "" : ` (${number(total - events.length)} remaining)`}`;
     }
 
     function renderEpisodes() {
@@ -566,22 +609,42 @@
 
     function renderEndpoints() {
       const endpoints = state.data?.endpoints || [];
-      $("endpoint-list").innerHTML = endpoints.map((endpoint) => `
+      const activeInput = document.activeElement?.matches(".endpoint-form input")
+        ? document.activeElement
+        : null;
+      const activeIp = activeInput?.form?.dataset.ip;
+      const selection = activeInput
+        ? {
+            start: activeInput.selectionStart,
+            end: activeInput.selectionEnd,
+            direction: activeInput.selectionDirection,
+          }
+        : null;
+      $("endpoint-list").innerHTML = endpoints.map((endpoint) => {
+        const draft = Object.prototype.hasOwnProperty.call(state.endpointDrafts, endpoint.endpoint_ip)
+          ? state.endpointDrafts[endpoint.endpoint_ip]
+          : endpoint.display_name;
+        return `
         <div class="endpoint-row">
           <div>
             <div class="endpoint-address">${escapeHtml(endpoint.display_name || endpoint.endpoint_ip)}</div>
             <div class="endpoint-seen">${escapeHtml(endpoint.endpoint_ip)} · Last seen ${localTime(endpoint.last_seen)}</div>
           </div>
           <form class="endpoint-form" data-ip="${escapeHtml(endpoint.endpoint_ip)}">
-            <input name="name" maxlength="80" value="${escapeHtml(endpoint.display_name)}" placeholder="Friendly endpoint name" aria-label="Name for ${escapeHtml(endpoint.endpoint_ip)}">
+            <input name="name" maxlength="80" value="${escapeHtml(draft)}" placeholder="Friendly endpoint name" aria-label="Name for ${escapeHtml(endpoint.endpoint_ip)}">
             <button type="submit">Save</button>
           </form>
-        </div>`).join("");
+        </div>`;
+      }).join("");
       $("endpoint-empty").hidden = endpoints.length !== 0;
       document.querySelectorAll(".endpoint-form").forEach((form) => {
+        const input = form.elements.namedItem("name");
+        input.addEventListener("input", () => {
+          state.endpointDrafts[form.dataset.ip] = input.value;
+        });
         form.addEventListener("submit", async (event) => {
           event.preventDefault();
-          const name = new FormData(form).get("name");
+          const name = input.value;
           try {
             const response = await fetch("/api/endpoints", {
               method: "POST",
@@ -592,6 +655,7 @@
               const result = await response.json();
               throw new Error(result.error || `Save failed (${response.status})`);
             }
+            delete state.endpointDrafts[form.dataset.ip];
             showToast("Endpoint name saved.");
             await refresh();
           } catch (error) {
@@ -599,6 +663,19 @@
           }
         });
       });
+      if (activeIp && selection) {
+        const nextInput = document.querySelector(
+          `.endpoint-form[data-ip="${CSS.escape(activeIp)}"] input`
+        );
+        if (nextInput) {
+          nextInput.focus({ preventScroll: true });
+          nextInput.setSelectionRange(
+            selection.start,
+            selection.end,
+            selection.direction
+          );
+        }
+      }
     }
 
     function render() {
@@ -630,7 +707,7 @@
 
     async function refresh() {
       try {
-        const response = await fetch("/api/dashboard", { cache: "no-store" });
+        const response = await fetch(`/api/dashboard?event_limit=${state.eventLimit}`, { cache: "no-store" });
         if (!response.ok) throw new Error(`Dashboard API returned ${response.status}`);
         state.data = await response.json();
         render();
@@ -650,6 +727,13 @@
     }
 
     $("refresh-button").addEventListener("click", refresh);
+    $("show-more-activity").addEventListener("click", async (event) => {
+      const button = event.currentTarget;
+      button.disabled = true;
+      state.eventLimit = Math.min(state.eventLimit + 50, 5000);
+      await refresh();
+      button.disabled = false;
+    });
     $("pause-button").addEventListener("click", () => {
       state.paused = !state.paused;
       $("pause-label").textContent = state.paused ? "Resume updates" : "Pause updates";

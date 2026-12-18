@@ -72,6 +72,22 @@ def create_agent_server(
     )
 
     class AgentHandler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            if not hmac.compare_digest(
+                self.headers.get("Authorization", ""),
+                f"Bearer {token}",
+            ):
+                self._send_json(401, {"error": "unauthorized"})
+                return
+            if urlsplit(self.path).path != "/v1/fingerprints":
+                self._send_json(404, {"error": "not found"})
+                return
+            bus.touch_endpoint(_client_ip(self.client_address[0]))
+            self._send_json(
+                200,
+                {"files": bus.protected_fingerprint_records()},
+            )
+
         def do_POST(self) -> None:
             if not hmac.compare_digest(
                 self.headers.get("Authorization", ""),
@@ -113,6 +129,22 @@ def create_agent_server(
             event = NormalizedEvent.model_validate(payload)
             if event.kind != EventKind.FILE:
                 self._send_json(400, {"error": "agents may report file events only"})
+                return
+            accepted_actions = {
+                "copy_detected",
+                "copy_renamed",
+                "copy_modified",
+                "copy_deleted",
+                "removable_drive_connected",
+                "removable_drive_disconnected",
+            }
+            if event.action not in accepted_actions:
+                self._send_json(400, {"error": "unsupported endpoint event"})
+                return
+            if event.action.startswith("copy_") and (
+                not event.duplicate_paths or event.storage_type != "removable"
+            ):
+                self._send_json(400, {"error": "copy alert must identify removable media"})
                 return
             bus.touch_endpoint(endpoint_ip)
             event, inserted = bus.append_remote_event(event, endpoint_ip)

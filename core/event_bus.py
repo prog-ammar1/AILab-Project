@@ -253,6 +253,28 @@ class EventBus:
             ).fetchall()
         return [dict(row) for row in rows]
 
+    def protected_fingerprint_records(self) -> list[dict[str, Any]]:
+        records: dict[str, dict[str, Any]] = {}
+        for file_path in self.content_index_paths():
+            with self._lock:
+                digest_row = self._connection.execute(
+                    "SELECT digest FROM file_digests WHERE file_path = ?",
+                    (file_path,),
+                ).fetchone()
+                fingerprint_rows = self._connection.execute(
+                    "SELECT fingerprint FROM content_fingerprints "
+                    "WHERE file_path = ?",
+                    (file_path,),
+                ).fetchall()
+            records[file_path] = {
+                "file_path": file_path,
+                "digest": digest_row["digest"] if digest_row else None,
+                "fingerprints": [
+                    row["fingerprint"] for row in fingerprint_rows
+                ],
+            }
+        return list(records.values())
+
     def find_agent_digest_matches(
         self, digests: set[str]
     ) -> list[tuple[str, str]]:
@@ -574,13 +596,17 @@ class EventBus:
                 ).fetchall()
         return [NormalizedEvent.model_validate_json(row["payload"]) for row in rows]
 
-    def recent_events(self, *, limit: int = 50) -> list[NormalizedEvent]:
+    def recent_events(
+        self, *, limit: int = 50, offset: int = 0
+    ) -> list[NormalizedEvent]:
         if limit < 1:
             raise ValueError("limit must be positive")
+        if offset < 0:
+            raise ValueError("offset must not be negative")
         with self._lock:
             rows = self._connection.execute(
-                "SELECT payload FROM events ORDER BY timestamp DESC LIMIT ?",
-                (limit,),
+                "SELECT payload FROM events ORDER BY timestamp DESC LIMIT ? OFFSET ?",
+                (limit, offset),
             ).fetchall()
         return [
             NormalizedEvent.model_validate_json(row["payload"])
