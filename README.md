@@ -153,6 +153,48 @@ python -m core.agent \
 
 Allow outbound TCP `8766` from endpoints if their firewall restricts outbound traffic. The dashboard remains local to the hub at `http://127.0.0.1:8765`; do not open it to the LAN. For systems using firewalld or nftables instead of UFW, apply equivalent rules limited to the trusted LAN. Keep the agent running in its terminal for ongoing monitoring; this project does not install a Linux service automatically.
 
+### Route endpoint browser traffic through the hub proxy
+
+The hub runs mitmproxy; `core.agent` does not proxy browser traffic. On the hub, keep `--proxy-host 0.0.0.0` in the application command and allow TCP `8080` from the trusted LAN (the firewall rules above include this optional port). On each endpoint, configure the test browser's HTTP and HTTPS proxy as `http://<hub-IP-or-name>:8080`. Use `http://`, not `https://`. Do not set a machine-wide proxy unless you intend all applications on that machine to use it.
+
+For HTTPS inspection, trust mitmproxy's CA on each authorized test endpoint/browser. Start the hub proxy once; mitmproxy creates its CA in the hub user's configuration directory:
+
+#### Proxy Certificate to Copy to Agents From HUB 
+- Linux: `~/.mitmproxy/mitmproxy-ca-cert.pem`
+- Windows: `%USERPROFILE%\.mitmproxy\mitmproxy-ca-cert.pem`
+
+#### How to import Proxy Certificate in Agents
+- Windows 
+Open CLI as Admin
+```powershell
+certutil -addstore root mitmproxy-ca-cert.cer
+```
+
+- Linux
+Debain
+```powershell
+sudo cp mitmproxy-ca-cert.pem /usr/local/share/ca-certificates/mitmproxy.crt
+sudo update-ca-certificates
+```
+
+RHEL
+
+```powershell
+sudo cp mitmproxy-ca-cert.pem /etc/pki/ca-trust/source/anchors/
+sudo update-ca-trust
+```
+
+Arch Linux
+
+```powershell
+sudo trust anchor --store mitmproxy-ca-cert.pem
+```
+
+
+Copy only `mitmproxy-ca-cert.pem` to the test endpoints and import it into the test browser or operating-system trust store. Never distribute `mitmproxy-ca.pem` or the hub's private key. The `hub.crt` created earlier is for TLS on the agent API, not for decrypting proxied HTTPS traffic. Alternatively, with the endpoint browser already using the hub proxy, visit `http://mitm.it` and follow the instructions for that browser/device. Use a disposable test profile/device and synthetic traffic; trusting this CA allows the proxy to intercept HTTPS from that client.
+
+If the proxy is unreachable, verify the hub was started with `--proxy-host 0.0.0.0`, TCP `8080` is allowed from the LAN, and the browser is pointed at the hub's reachable address. If HTTP works but HTTPS shows certificate errors, install mitmproxy's CA in that browser's trust store. The proxy records eligible outbound POST/PUT/PATCH request data as described below; the agent API connection on port `8766` is separate.
+
 On each endpoint, use the same token and a CA certificate trusted for the hub API certificate. The protected folder is configured on the hub, not on the endpoint:
 
 ```powershell
