@@ -38,6 +38,63 @@ python -m core.application `
 
 Port `8766` is the authenticated, TLS-protected agent API. Port `8080` is the HTTP proxy; configure managed browsers to use `http://<hub-address>:8080` and install the mitmproxy CA only on authorized test/managed endpoints if HTTPS body inspection is required. Do not expose either listener to the public internet.
 
+### Windows LAN setup with Git Bash and OpenSSL
+
+Use the hub computer's LAN IP (find it with `ipconfig`) or a DNS name that resolves to it from every endpoint. If using an IP, keep it stable with a DHCP reservation. The name or IP used in each agent's `--server-url` must be included in the certificate's Subject Alternative Name (SAN).
+
+In Git Bash on the hub, replace the example IP and hostname, then generate a self-signed certificate. This certificate is also the trust anchor for the agents; keep the private key on the hub:
+
+```bash
+mkdir -p ~/ailab-certs
+cd ~/ailab-certs
+HUB_IP=192.168.1.50
+HUB_NAME=hub-pc
+openssl req -x509 -newkey rsa:3072 -sha256 -days 365 -nodes \
+  -keyout hub.key -out hub.crt \
+  -subj "/CN=${HUB_NAME}" \
+  -addext "basicConstraints=critical,CA:TRUE" \
+  -addext "keyUsage=critical,digitalSignature,keyEncipherment,keyCertSign,cRLSign" \
+  -addext "extendedKeyUsage=serverAuth" \
+  -addext "subjectAltName=IP:${HUB_IP},DNS:${HUB_NAME}"
+```
+
+Copy only `hub.crt` to each endpoint, for example to `C:\certs\hub.crt`; do not copy `hub.key`. If endpoints connect using a different DNS name, add it as another `DNS:<name>` in `subjectAltName`. Run the following in an elevated PowerShell on the hub to allow the agent API on private networks:
+
+```powershell
+New-NetFirewallRule -DisplayName "AILab agent API (Private LAN)" -Direction Inbound -Action Allow -Protocol TCP -LocalPort 8766 -Profile Private
+```
+
+In a PowerShell terminal on the hub, set the same long random token that will be used on all agents, then start the hub. Adjust the certificate paths to where the files were created. This command binds the optional shared browser proxy to the LAN; omit `--proxy-host 0.0.0.0` if endpoints do not need to use that proxy.
+
+```powershell
+$env:INSIDER_AGENT_TOKEN = "<shared-long-random-token>"
+python -m core.application `
+  --watch-directory data `
+  --proxy-host 0.0.0.0 `
+  --agent-host 0.0.0.0 `
+  --agent-port 8766 `
+  --no-usb-monitor `
+  --agent-tls-cert "C:\Users\<you>\ailab-certs\hub.crt" `
+  --agent-tls-key "C:\Users\<you>\ailab-certs\hub.key"
+```
+
+If using the shared proxy, run this in elevated PowerShell on the hub to allow it on private networks, then configure only authorized test browsers to use `http://<hub-IP>:8080`:
+
+```powershell
+New-NetFirewallRule -DisplayName "AILab test proxy (Private LAN)" -Direction Inbound -Action Allow -Protocol TCP -LocalPort 8080 -Profile Private
+```
+
+On each endpoint, run the agent in PowerShell with the hub's reachable IP or matching DNS name and the copied certificate:
+
+```powershell
+$env:INSIDER_AGENT_TOKEN = "<same-shared-token>"
+python -m core.agent `
+  --server-url "https://192.168.1.50:8766" `
+  --ca-cert "C:\certs\hub.crt"
+```
+
+The hub dashboard remains available only on the hub at `http://127.0.0.1:8765`; do not open that port to the LAN. If an endpoint cannot connect, check that both machines can reach each other, the hub IP/name matches the certificate SAN, and the private-network firewall allows the port being used. Do not expose these services to the public internet.
+
 On each endpoint, use the same token and a CA certificate trusted for the hub API certificate. The protected folder is configured on the hub, not on the endpoint:
 
 ```powershell
