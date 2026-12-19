@@ -47,9 +47,9 @@ In Git Bash on the hub, replace the example IP and hostname, then generate a sel
 ```bash
 mkdir -p ~/ailab-certs
 cd ~/ailab-certs
-HUB_IP=192.168.1.50
+HUB_IP=<ip>
 HUB_NAME=hub-pc
-openssl req -x509 -newkey rsa:3072 -sha256 -days 365 -nodes \
+MSYS_NO_PATHCONV=1 openssl req -x509 -newkey rsa:3072 -sha256 -days 365 -nodes \
   -keyout hub.key -out hub.crt \
   -subj "/CN=${HUB_NAME}" \
   -addext "basicConstraints=critical,CA:TRUE" \
