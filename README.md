@@ -47,8 +47,8 @@ In Git Bash on the hub, replace the example IP and hostname, then generate a sel
 ```bash
 mkdir -p ~/ailab-certs
 cd ~/ailab-certs
-HUB_IP=<ip>
-HUB_NAME=hub-pc
+HUB_IP=<hub_ip>
+HUB_NAME=hub_pc
 MSYS_NO_PATHCONV=1 openssl req -x509 -newkey rsa:3072 -sha256 -days 365 -nodes \
   -keyout hub.key -out hub.crt \
   -subj "/CN=${HUB_NAME}" \
@@ -89,7 +89,7 @@ On each endpoint, run the agent in PowerShell with the hub's reachable IP or mat
 ```powershell
 $env:INSIDER_AGENT_TOKEN = "<same-shared-token>"
 python -m core.agent `
-  --server-url "https://192.168.1.50:8766" `
+  --server-url "https://<hub_ip>:8766" `
   --ca-cert "C:\certs\hub.crt"
 ```
 
