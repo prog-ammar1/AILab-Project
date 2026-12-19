@@ -1,5 +1,6 @@
 import json
 from datetime import datetime, timezone
+from html.parser import HTMLParser
 from pathlib import Path
 from threading import Thread
 from urllib.error import HTTPError
@@ -8,10 +9,57 @@ from urllib.request import Request, urlopen
 from core.content_matcher import fingerprint_texts
 from core.event_bus import EventBus
 from core.event_schema import ContentMatch, EventKind, NormalizedEvent
-from dashboard.web import create_server
+from dashboard.web import HTML_PATH, create_server
 
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+def test_dashboard_pages_are_independent_views():
+    class PageViewParser(HTMLParser):
+        def __init__(self):
+            super().__init__()
+            self.stack = []
+            self.page_parents = {}
+
+        def handle_starttag(self, tag, attrs):
+            attributes = dict(attrs)
+            classes = attributes.get("class", "").split()
+            page_id = (
+                attributes.get("data-page")
+                if tag == "div" and "page-view" in classes
+                else None
+            )
+            if page_id:
+                self.page_parents[page_id] = next(
+                    (parent for _, parent in reversed(self.stack) if parent),
+                    None,
+                )
+            if tag not in {
+                "area", "base", "br", "col", "embed", "hr", "img",
+                "input", "link", "meta", "param", "source", "track", "wbr",
+            }:
+                self.stack.append((tag, page_id))
+
+        def handle_endtag(self, tag):
+            for index in range(len(self.stack) - 1, -1, -1):
+                if self.stack[index][0] == tag:
+                    del self.stack[index:]
+                    break
+
+    parser = PageViewParser()
+    parser.feed(HTML_PATH.read_text(encoding="utf-8"))
+
+    assert set(parser.page_parents) == {
+        "overview",
+        "activity",
+        "episodes",
+        "risk-distribution",
+        "monitor-status",
+        "files-indexed",
+        "endpoints",
+    }
+    assert all(parent is None for parent in parser.page_parents.values())
 
 
 def test_local_dashboard_serves_sanitized_activity_and_episode_data(tmp_path):

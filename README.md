@@ -87,7 +87,7 @@ New-NetFirewallRule -DisplayName "AILab test proxy (Private LAN)" -Direction Inb
 On each endpoint, run the agent in PowerShell with the hub's reachable IP or matching DNS name and the copied certificate:
 
 ```powershell
-$env:INSIDER_AGENT_TOKEN = "<same-shared-token>"
+$env:INSIDER_AGENT_TOKEN = "<shared-long-random-token>"
 python -m core.agent `
   --server-url "https://<hub_ip>:8766" `
   --ca-cert "C:\certs\hub.crt"

@@ -139,6 +139,7 @@
       border-radius: 16px; background: rgba(255,255,255,.96);
       box-shadow: 0 9px 28px rgba(27,42,75,.05);
     }
+    .page-view[hidden] { display: none; }
     .panel-head {
       display: flex; align-items: center; justify-content: space-between; gap: 12px;
       padding: 20px 23px 17px; border-bottom: 1px solid #f0f3f7;
@@ -301,26 +302,26 @@
       </div>
       <div class="nav-label">WORKSPACE</div>
       <nav class="nav" aria-label="Dashboard sections">
-        <button class="nav-link active" data-scroll="overview" type="button">
+        <button class="nav-link active" data-page="overview" data-page-title="Overview" type="button" aria-current="page">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="3" width="8" height="5" rx="2"/><rect x="13" y="10" width="8" height="11" rx="2"/><rect x="3" y="13" width="8" height="8" rx="2"/></svg>Overview
         </button>
-        <button class="nav-link" data-scroll="activity" type="button">
+        <button class="nav-link" data-page="activity" data-page-title="Activity" type="button">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 19V5m0 14h16"/><path d="m7 15 4-4 3 2 5-6"/></svg>Activity
         </button>
-        <button class="nav-link" data-scroll="episodes" type="button">
+        <button class="nav-link" data-page="episodes" data-page-title="Review episodes" type="button">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3 20 7v5c0 4.1-3.1 7.5-8 9-4.9-1.5-8-4.9-8-9V7l8-4Z"/><path d="M12 8v5m0 3h.01"/></svg>Review episodes
           <span id="nav-alert-count" class="nav-count"></span>
         </button>
-        <button class="nav-link" data-scroll="risk-distribution" type="button">
+        <button class="nav-link" data-page="risk-distribution" data-page-title="Risk distribution" type="button">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 19V5m0 14h16"/><path d="m7 15 3-4 3 2 4-7"/></svg>Risk distribution
         </button>
-        <button class="nav-link" data-scroll="monitor-status" type="button">
+        <button class="nav-link" data-page="monitor-status" data-page-title="Monitor status" type="button">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1-1.7 2.9-.2-.1a1.7 1.7 0 0 0-1.8.2l-.2.1h-3.4l-.1-.2a1.7 1.7 0 0 0-1.5-1l-.2 0-1.7-2.9.1-.2a1.7 1.7 0 0 0-.3-1.7l-.1-.2v-3.4l.2-.1a1.7 1.7 0 0 0 .9-1.5l0-.2 2.9-1.7.2.1a1.7 1.7 0 0 0 1.7-.3l.2-.1h3.4l.1.2a1.7 1.7 0 0 0 1.5.9l.2 0 1.7 2.9-.1.2a1.7 1.7 0 0 0 .3 1.7l.1.2V15z"/></svg>Monitor status
         </button>
-        <button class="nav-link" data-scroll="files-indexed" type="button">
+        <button class="nav-link" data-page="files-indexed" data-page-title="Indexed files" type="button">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M5 3h9l5 5v13H5z"/><path d="M14 3v6h5M8 14h8m-8 3h8"/></svg>Indexed files
         </button>
-        <button class="nav-link" data-scroll="endpoints" type="button">
+        <button class="nav-link" data-page="endpoints" data-page-title="Endpoints" type="button">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="6" rx="2"/><rect x="3" y="14" width="18" height="6" rx="2"/><path d="M7 7h.01M7 17h.01M11 7h6m-6 10h6"/></svg>Endpoints
         </button>
       </nav>
@@ -335,9 +336,9 @@
       <div class="sidebar-foot">LOCALSHIELD · PERSONAL TEST INSTANCE</div>
     </aside>
 
-    <main class="main" id="overview">
+    <main class="main">
       <header class="topbar">
-        <div class="crumb">SECURITY CENTER <span aria-hidden="true">/</span> OVERVIEW</div>
+        <div class="crumb">SECURITY CENTER <span aria-hidden="true">/</span> <span id="current-page">OVERVIEW</span></div>
         <div class="top-actions">
           <div class="local-pill"><span aria-hidden="true">⌂</span> Dashboard · localhost only</div>
           <div id="connection-pill" class="live-pill"><span class="live-dot"></span><span id="connection-label">Connecting</span></div>
@@ -350,6 +351,7 @@
         </div>
       </header>
 
+      <div class="page-view" data-page="overview">
       <section class="hero">
         <div>
           <div class="eyebrow">LOCAL INSIDER-RISK MONITOR</div>
@@ -377,7 +379,10 @@
           <div id="metric-alerts" class="metric-value">—</div><div class="metric-foot">Episodes requiring analyst attention</div>
         </article>
       </section>
+      <p class="footnote">File contents remain on endpoints. The hub receives fingerprint metadata, inventory details, and events. Traffic inspection applies only to requests routed through the proxy.</p>
+      </div>
 
+      <div class="page-view" data-page="activity" hidden>
       <section class="panel" id="activity">
           <div class="panel-head">
             <div><h2 class="panel-title">Live activity</h2><p class="panel-subtitle">Recent file changes and outbound request signals</p></div>
@@ -404,7 +409,9 @@
             <button id="show-more-activity" class="show-more" type="button" hidden>Show 50 more</button>
           </div>
       </section>
+      </div>
 
+      <div class="page-view" data-page="episodes" hidden>
       <section class="panel" id="episodes">
         <div class="panel-head">
           <div><h2 class="panel-title">Review episodes</h2><p class="panel-subtitle">Correlated events and content matches</p></div>
@@ -413,14 +420,18 @@
         <div id="episode-list" class="episode-list"></div>
         <div id="episode-empty" class="empty" hidden><strong>All quiet for now</strong>Review episodes appear when activity meets your configured rules.</div>
       </section>
+      </div>
 
+      <div class="page-view" data-page="risk-distribution" hidden>
       <section class="panel risk-panel" id="risk-distribution">
         <div class="panel-head">
           <div><h2 class="panel-title">Risk distribution</h2><p class="panel-subtitle">Episodes by assigned risk tier</p></div>
         </div>
         <div id="risk-body" class="risk-body"></div>
       </section>
+      </div>
 
+      <div class="page-view" data-page="monitor-status" hidden>
       <section class="panel config-panel" id="monitor-status">
         <h2 class="config-title">Monitor status</h2>
         <div class="config-item"><span class="config-key">Watch folder</span><span id="config-folder" class="config-value">—</span></div>
@@ -429,7 +440,9 @@
         <div class="config-item"><span class="config-key">USB monitoring</span><span id="config-usb" class="config-value">—</span></div>
         <div class="config-item"><span class="config-key">Data handling</span><span class="config-value config-status">No raw content retained</span></div>
       </section>
+      </div>
 
+      <div class="page-view" data-page="files-indexed" hidden>
       <section class="panel inventory-panel" id="files-indexed">
         <div class="panel-head">
           <div><h2 class="panel-title">Indexed files</h2><p class="panel-subtitle">Watched folders, endpoint, and file size</p></div>
@@ -447,7 +460,9 @@
         </div>
         <div id="file-foot" class="table-foot">Indexed file inventory</div>
       </section>
+      </div>
 
+      <div class="page-view" data-page="endpoints" hidden>
       <section class="panel endpoints-panel" id="endpoints">
         <div class="panel-head">
           <div><h2 class="panel-title">Endpoints</h2><p class="panel-subtitle">Assign a display name to a reporting IP address</p></div>
@@ -455,7 +470,7 @@
         <div id="endpoint-list" class="endpoint-list"></div>
         <div id="endpoint-empty" class="empty" hidden><strong>No endpoints reported yet</strong>Agents and proxy clients appear here after sending activity.</div>
       </section>
-      <p class="footnote">File contents remain on endpoints. The hub receives fingerprint metadata, inventory details, and events. Traffic inspection applies only to requests routed through the proxy.</p>
+      </div>
     </main>
   </div>
   <div id="toast" class="toast" role="status" hidden></div>
@@ -757,11 +772,24 @@
         renderActivity();
       });
     });
-    document.querySelectorAll("[data-scroll]").forEach((button) => {
+    document.querySelectorAll(".nav-link[data-page]").forEach((button) => {
       button.addEventListener("click", () => {
-        document.querySelectorAll(".nav-link").forEach((item) => item.classList.toggle("active", item === button));
-        const target = document.getElementById(button.dataset.scroll);
-        target?.scrollIntoView({ behavior: "smooth", block: "start" });
+        const page = document.querySelector(
+          `.page-view[data-page="${CSS.escape(button.dataset.page)}"]`
+        );
+        if (!page) return;
+        document.querySelectorAll(".page-view").forEach((view) => {
+          view.hidden = view !== page;
+        });
+        document.querySelectorAll(".nav-link").forEach((item) => {
+          const active = item === button;
+          item.classList.toggle("active", active);
+          if (active) item.setAttribute("aria-current", "page");
+          else item.removeAttribute("aria-current");
+        });
+        $("current-page").textContent = button.dataset.pageTitle.toUpperCase();
+        document.title = `LocalShield · ${button.dataset.pageTitle}`;
+        window.scrollTo({ top: 0, behavior: "smooth" });
       });
     });
     $("view-alerts").addEventListener("click", () => {
