@@ -95,6 +95,64 @@ python -m core.agent `
 
 The hub dashboard remains available only on the hub at `http://127.0.0.1:8765`; do not open that port to the LAN. If an endpoint cannot connect, check that both machines can reach each other, the hub IP/name matches the certificate SAN, and the private-network firewall allows the port being used. Do not expose these services to the public internet.
 
+### Linux LAN setup
+
+Use the hub's LAN IP or a DNS name that resolves from every endpoint. Keep the IP stable with a DHCP reservation if using an IP. The address in the agent's `--server-url` must be included in the hub certificate's Subject Alternative Name (SAN).
+
+On the Linux hub, generate a self-signed certificate with OpenSSL. Replace the example IP and hostname; keep `hub.key` private and copy only `hub.crt` to the agents:
+
+```bash
+umask 077
+mkdir -p "$HOME/ailab-certs"
+cd "$HOME/ailab-certs"
+HUB_IP=192.168.1.50
+HUB_NAME=hub-pc
+openssl req -x509 -newkey rsa:3072 -sha256 -days 365 -nodes \
+  -keyout hub.key -out hub.crt \
+  -subj "/CN=${HUB_NAME}" \
+  -addext "basicConstraints=critical,CA:TRUE" \
+  -addext "keyUsage=critical,digitalSignature,keyEncipherment,keyCertSign,cRLSign" \
+  -addext "extendedKeyUsage=serverAuth" \
+  -addext "subjectAltName=IP:${HUB_IP},DNS:${HUB_NAME}"
+chmod 600 hub.key
+chmod 644 hub.crt
+```
+
+Set the shared token and start the hub from the project directory. Keep the certificate paths consistent with where you generated them:
+
+```bash
+export INSIDER_AGENT_TOKEN='<shared-long-random-token>'
+python -m core.application \
+  --watch-directory data \
+  --proxy-host 0.0.0.0 \
+  --agent-host 0.0.0.0 \
+  --agent-port 8766 \
+  --no-usb-monitor \
+  --agent-tls-cert "$HOME/ailab-certs/hub.crt" \
+  --agent-tls-key "$HOME/ailab-certs/hub.key"
+```
+
+The command above also makes the optional browser proxy on port `8080` reachable from the LAN. Omit `--proxy-host 0.0.0.0` if endpoints do not need to use it. If the hub uses UFW, allow the API only from your LAN subnet; add the proxy rule only if you use the shared proxy. Replace the example subnet with your actual LAN CIDR:
+
+```bash
+sudo ufw allow from 192.168.1.0/24 to any port 8766 proto tcp
+# Optional shared browser proxy:
+sudo ufw allow from 192.168.1.0/24 to any port 8080 proto tcp
+```
+
+On each Linux endpoint, copy `hub.crt` into `~/ailab-certs/` (do not copy `hub.key`), set the same token, and run the agent. Use the same IP or DNS name included in the certificate SAN:
+
+```bash
+mkdir -p "$HOME/ailab-certs"
+chmod 644 "$HOME/ailab-certs/hub.crt"
+export INSIDER_AGENT_TOKEN='<same-shared-token>'
+python -m core.agent \
+  --server-url "https://192.168.1.50:8766" \
+  --ca-cert "$HOME/ailab-certs/hub.crt"
+```
+
+Allow outbound TCP `8766` from endpoints if their firewall restricts outbound traffic. The dashboard remains local to the hub at `http://127.0.0.1:8765`; do not open it to the LAN. For systems using firewalld or nftables instead of UFW, apply equivalent rules limited to the trusted LAN. Keep the agent running in its terminal for ongoing monitoring; this project does not install a Linux service automatically.
+
 On each endpoint, use the same token and a CA certificate trusted for the hub API certificate. The protected folder is configured on the hub, not on the endpoint:
 
 ```powershell
@@ -116,7 +174,7 @@ $env:INSIDER_AGENT_TOKEN = "replace-with-the-same-test-token"
 python -m core.agent --database "storage\endpoint-agent.db" --server-url "http://127.0.0.1:8766"
 ```
 
-The hub indexes its protected folder and supplies the baseline fingerprints. The agent needs access to mounted USB filesystems, but not to a local protected folder. On Linux, use `export INSIDER_AGENT_TOKEN=...` and run `python -m core.agent --server-url https://hub.example:8766 --ca-cert /path/to/internal-ca.crt`. The agent downloads the catalog at startup and refreshes it every 60 seconds by default; `--fingerprint-refresh-seconds` changes that interval. Keep it running for ongoing USB monitoring; this prototype does not install itself as a Windows service or systemd unit. While connected, transient reporting failures are retried; queued events are currently in memory and may not be delivered if the agent is stopped or crashes before retry succeeds.
+The hub indexes its protected folder and supplies the baseline fingerprints. The agent needs access to mounted USB filesystems, but not to a local protected folder. The agent downloads the catalog at startup and refreshes it every 60 seconds by default; `--fingerprint-refresh-seconds` changes that interval. Keep it running for ongoing USB monitoring; this prototype does not install itself as a Windows service or systemd unit. While connected, transient reporting failures are retried; queued events are currently in memory and may not be delivered if the agent is stopped or crashes before retry succeeds.
 
 The hub dashboard remains local at `http://127.0.0.1:8765`. It lists indexed folders/files and sizes, endpoint IPs, and lets you assign a display name to an IP; without a mapping, the IP is shown. IP attribution uses the address observed by the hub, so NAT, VPNs, or address changes can affect it. A central proxy can compare requests against file fingerprints received from agents, including exact SHA-256 matches. Keep the hub database private because file paths and fingerprints are sensitive metadata.
 
